@@ -34,17 +34,13 @@ final dispatcherRepositoryProvider = Provider<DispatcherRepository?>((ref) {
 
 final dispatcherProfileProvider = FutureProvider<DispatcherProfile?>((ref) async {
   ref.watch(authStateProvider);
-  try {
-    if (Env.useDriverApi) {
-      return await ref.watch(dispatcherApiDataSourceProvider).getCurrentProfile();
-    }
-    final repo = ref.watch(dispatcherRepositoryProvider);
-    if (repo == null) return null;
-    final result = await repo.getCurrentProfile();
-    return result.when(success: (p) => p, failure: (_) => null);
-  } catch (_) {
-    return null;
+  if (Env.useDriverApi) {
+    return ref.watch(dispatcherApiDataSourceProvider).getCurrentProfile();
   }
+  final repo = ref.watch(dispatcherRepositoryProvider);
+  if (repo == null) return null;
+  final result = await repo.getCurrentProfile();
+  return result.when(success: (p) => p, failure: (f) => throw Exception(f));
 });
 
 final zoneShipmentsProvider = StreamProvider<List<Shipment>>((ref) {
@@ -57,21 +53,25 @@ final zoneShipmentsProvider = StreamProvider<List<Shipment>>((ref) {
   return repo.watchZoneShipments();
 });
 
+final assignedShipmentsProvider = StreamProvider<List<Shipment>>((ref) {
+  ref.watch(authStateProvider);
+  if (Env.useDriverApi) {
+    return ref.watch(dispatcherApiDataSourceProvider).watchAssignedJobs();
+  }
+  return Stream.value(const []);
+});
+
 final zoneDriversProvider = FutureProvider<List<ZoneDriverSummary>>((ref) async {
   ref.watch(authStateProvider);
-  try {
-    if (Env.useDriverApi) {
-      final profile = await ref.watch(dispatcherProfileProvider.future);
-      return await ref.watch(dispatcherApiDataSourceProvider).getDrivers(
-            zone: profile?.zone,
-            jobType: 'delivery',
-          );
-    }
-    final repo = ref.watch(dispatcherRepositoryProvider);
-    if (repo == null) return const [];
-    final result = await repo.getZoneDrivers();
-    return result.when(success: (d) => d, failure: (_) => const []);
-  } catch (_) {
-    return const [];
+  if (Env.useDriverApi) {
+    final profile = await ref.watch(dispatcherProfileProvider.future);
+    return ref.watch(dispatcherApiDataSourceProvider).getDrivers(
+          zone: profile?.zone,
+          jobType: 'delivery',
+        );
   }
+  final repo = ref.watch(dispatcherRepositoryProvider);
+  if (repo == null) return const [];
+  final result = await repo.getZoneDrivers();
+  return result.when(success: (d) => d, failure: (f) => throw Exception(f));
 });

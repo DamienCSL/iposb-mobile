@@ -52,13 +52,7 @@ class UserProfileModel {
     );
   }
 
-  Map<String, dynamic> toUpdateJson({
-    required String fullName,
-    String? phone,
-  }) {
-    return {
-      'full_name': fullName,
-      'phone': phone,
-    };
+  Map<String, dynamic> toUpdateJson({required String fullName, String? phone}) {
+    return {'full_name': fullName, 'phone': phone};
   }
 }

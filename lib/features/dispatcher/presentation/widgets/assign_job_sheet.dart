@@ -134,187 +134,189 @@ class _AssignJobSheetState extends ConsumerState<AssignJobSheet> {
         top: 12,
         bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.outlineVariant,
-                borderRadius: BorderRadius.circular(99),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Assign ${shipment.trackingNumber}',
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${DemoZones.labelOf(shipment.originZone)} → '
-            '${DemoZones.labelOf(shipment.destinationZone)}',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          if ((shipment.packageDescription ?? '').isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              shipment.packageDescription!,
-              style: theme.textTheme.bodySmall,
-            ),
-          ],
-          const SizedBox(height: 16),
-          Text('Job type', style: theme.textTheme.labelLarge),
-          const SizedBox(height: 8),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(
-                value: 'pickup',
-                label: Text('Pickup'),
-                icon: Icon(Icons.upload_outlined),
-              ),
-              ButtonSegment(
-                value: 'delivery',
-                label: Text('Delivery'),
-                icon: Icon(Icons.download_outlined),
-              ),
-            ],
-            selected: {_jobType},
-            onSelectionChanged: _assigning
-                ? null
-                : (s) {
-                    setState(() => _jobType = s.first);
-                    _loadSuggest();
-                  },
-          ),
-          const SizedBox(height: 16),
-          if (route != null) ...[
-            Card(
-              margin: EdgeInsets.zero,
-              color: route.matched
-                  ? theme.colorScheme.primaryContainer.withValues(alpha: 0.45)
-                  : theme.colorScheme.surfaceContainerHighest,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      route.matched ? Icons.alt_route : Icons.info_outline,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Route suggestion',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(route.summary, style: theme.textTheme.bodySmall),
-                        ],
-                      ),
-                    ),
-                  ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.outlineVariant,
+                  borderRadius: BorderRadius.circular(99),
                 ),
               ),
             ),
             const SizedBox(height: 12),
-          ],
-          Text(
-            'Recommended drivers',
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_error != null && _suggest == null)
-            Text(_error!, style: TextStyle(color: theme.colorScheme.error))
-          else if ((_suggest?.drivers ?? const []).isEmpty)
-            const Text('No drivers found. Check t_driver + preferred zones.')
-          else
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxListHeight),
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: _suggest!.drivers.length,
-                itemBuilder: (context, i) {
-                  final d = _suggest!.drivers[i];
-                  final enabled = (int.tryParse(d.id) ?? 0) > 0 ||
-                      (d.firebaseUid != null && d.firebaseUid!.isNotEmpty);
-                  final selected = enabled && d.id == _selectedDriverId;
-                  final badges = <String>[];
-                  if (d.zoneMatch) badges.add('zone');
-                  if (d.routeMatch) badges.add('route');
-                  if (d.isAvailable) badges.add('available');
-                  if (d.matchScore > 0) badges.add('score ${d.matchScore}');
-
-                  return ListTile(
-                    enabled: enabled && !_assigning,
-                    selected: selected,
-                    leading: Icon(
-                      selected
-                          ? Icons.check_circle
-                          : d.zoneMatch
-                              ? Icons.star_outline
-                              : Icons.person_outline,
-                    ),
-                    title: Text(
-                      d.driverName?.isNotEmpty == true
-                          ? d.driverName!
-                          : 'Driver ${d.id}',
-                    ),
-                    subtitle: Text(
-                      [
-                        if (d.vehicleType.isNotEmpty) d.vehicleType,
-                        if (d.preferredZones.isNotEmpty)
-                          d.preferredZones.join(','),
-                        if (badges.isNotEmpty) badges.join(' · '),
-                      ].where((e) => e.isNotEmpty).join(' · '),
-                    ),
-                    onTap: (!enabled || _assigning)
-                        ? null
-                        : () => setState(() {
-                              _selectedDriverId = d.id;
-                              _selectedUid = d.firebaseUid;
-                            }),
-                  );
-                },
+            Text(
+              'Assign ${shipment.trackingNumber}',
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
             ),
-          if (_error != null && _suggest != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              '${DemoZones.labelOf(shipment.originZone)} → '
+              '${DemoZones.labelOf(shipment.destinationZone)}',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            if ((shipment.packageDescription ?? '').isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                shipment.packageDescription!,
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+            const SizedBox(height: 16),
+            Text('Job type', style: theme.textTheme.labelLarge),
             const SizedBox(height: 8),
-            Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(
+                  value: 'pickup',
+                  label: Text('Pickup'),
+                  icon: Icon(Icons.upload_outlined),
+                ),
+                ButtonSegment(
+                  value: 'delivery',
+                  label: Text('Delivery'),
+                  icon: Icon(Icons.download_outlined),
+                ),
+              ],
+              selected: {_jobType},
+              onSelectionChanged: _assigning
+                  ? null
+                  : (s) {
+                      setState(() => _jobType = s.first);
+                      _loadSuggest();
+                    },
+            ),
+            const SizedBox(height: 16),
+            if (route != null) ...[
+              Card(
+                margin: EdgeInsets.zero,
+                color: route.matched
+                    ? theme.colorScheme.primaryContainer.withValues(alpha: 0.45)
+                    : theme.colorScheme.surfaceContainerHighest,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        route.matched ? Icons.alt_route : Icons.info_outline,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Route suggestion',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(route.summary, style: theme.textTheme.bodySmall),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Text(
+              'Recommended drivers',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null && _suggest == null)
+              Text(_error!, style: TextStyle(color: theme.colorScheme.error))
+            else if ((_suggest?.drivers ?? const []).isEmpty)
+              const Text('No drivers found. Check t_driver + preferred zones.')
+            else
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxListHeight),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: _suggest!.drivers.length,
+                  itemBuilder: (context, i) {
+                    final d = _suggest!.drivers[i];
+                    final enabled = (int.tryParse(d.id) ?? 0) > 0 ||
+                        (d.firebaseUid != null && d.firebaseUid!.isNotEmpty);
+                    final selected = enabled && d.id == _selectedDriverId;
+                    final badges = <String>[];
+                    if (d.zoneMatch) badges.add('zone');
+                    if (d.routeMatch) badges.add('route');
+                    if (d.isAvailable) badges.add('available');
+                    if (d.matchScore > 0) badges.add('score ${d.matchScore}');
+
+                    return ListTile(
+                      enabled: enabled && !_assigning,
+                      selected: selected,
+                      leading: Icon(
+                        selected
+                            ? Icons.check_circle
+                            : d.zoneMatch
+                                ? Icons.star_outline
+                                : Icons.person_outline,
+                      ),
+                      title: Text(
+                        d.driverName?.isNotEmpty == true
+                            ? d.driverName!
+                            : 'Driver ${d.id}',
+                      ),
+                      subtitle: Text(
+                        [
+                          if (d.vehicleType.isNotEmpty) d.vehicleType,
+                          if (d.preferredZones.isNotEmpty)
+                            d.preferredZones.join(','),
+                          if (badges.isNotEmpty) badges.join(' · '),
+                        ].where((e) => e.isNotEmpty).join(' · '),
+                      ),
+                      onTap: (!enabled || _assigning)
+                          ? null
+                          : () => setState(() {
+                                _selectedDriverId = d.id;
+                                _selectedUid = d.firebaseUid;
+                              }),
+                    );
+                  },
+                ),
+              ),
+            if (_error != null && _suggest != null) ...[
+              const SizedBox(height: 8),
+              Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+            ],
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _assigning || _loading ? null : _assign,
+              icon: _assigning
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.person_add_alt_1),
+              label: Text(_assigning ? 'Assigning…' : 'Confirm assign'),
+            ),
           ],
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _assigning || _loading ? null : _assign,
-            icon: _assigning
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.person_add_alt_1),
-            label: Text(_assigning ? 'Assigning…' : 'Confirm assign'),
-          ),
-        ],
+        ),
       ),
     );
   }

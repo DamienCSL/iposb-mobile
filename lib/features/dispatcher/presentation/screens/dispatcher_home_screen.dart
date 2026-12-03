@@ -7,8 +7,10 @@ import '../../../../core/constants/demo_zones.dart';
 import '../../../../core/constants/route_paths.dart';
 import '../../../../core/utils/provider_refresh.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
+import '../../../../shared/widgets/shipment_scan_label.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../notification/presentation/widgets/notification_bell_button.dart';
+import '../../../shipment/domain/entities/shipment.dart';
 import '../../../shipment/presentation/widgets/shipment_list_tile.dart';
 import '../providers/dispatcher_providers.dart';
 import '../widgets/assign_job_sheet.dart';
@@ -50,6 +52,7 @@ class DispatcherHomeScreen extends ConsumerWidget {
                 refreshAndWait(ref, zoneShipmentsProvider.future),
                 refreshAndWait(ref, zoneDriversProvider.future),
                 refreshAndWait(ref, dispatcherProfileProvider.future),
+                if (apiMode) refreshAndWait(ref, assignedShipmentsProvider.future),
               ]);
             },
           ),
@@ -85,6 +88,8 @@ class DispatcherHomeScreen extends ConsumerWidget {
                   await Future.wait([
                     refreshAndWait(ref, zoneShipmentsProvider.future),
                     refreshAndWait(ref, zoneDriversProvider.future),
+                    if (apiMode)
+                      refreshAndWait(ref, assignedShipmentsProvider.future),
                   ]);
                 },
                 child: ListView(
@@ -205,6 +210,15 @@ class DispatcherHomeScreen extends ConsumerWidget {
                               ...shipments.map(
                                 (shipment) => ShipmentListTile(
                                   shipment: shipment,
+                                  trailing: IconButton(
+                                    tooltip: 'Show barcode / QR',
+                                    icon: const Icon(Icons.qr_code_2),
+                                    onPressed: () => showShipmentScanLabel(
+                                      context,
+                                      cnNo: shipment.trackingNumber,
+                                      title: 'Scan to update status',
+                                    ),
+                                  ),
                                   onTap: () async {
                                     if (!apiMode) {
                                       context.push(
@@ -229,11 +243,87 @@ class DispatcherHomeScreen extends ConsumerWidget {
                                         ),
                                       );
                                       ref.invalidate(zoneShipmentsProvider);
+                                      ref.invalidate(assignedShipmentsProvider);
                                       ref.invalidate(zoneDriversProvider);
                                     }
                                   },
                                 ),
                               ),
+                            if (apiMode) ...[
+                              const SizedBox(height: 28),
+                              Text(
+                                'Assigned jobs — cancel to reassign',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Cancel releases the current driver and the '
+                                'system picks another in the same preferred zone.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Consumer(
+                                builder: (context, ref, _) {
+                                  final assignedAsync =
+                                      ref.watch(assignedShipmentsProvider);
+                                  return assignedAsync.when(
+                                    loading: () => const LinearProgressIndicator(),
+                                    error: (e, _) => Text(
+                                      '$e',
+                                      style: TextStyle(
+                                        color: theme.colorScheme.error,
+                                      ),
+                                    ),
+                                    data: (assigned) {
+                                      if (assigned.isEmpty) {
+                                        return Text(
+                                          'No active assigned jobs right now.',
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                            color: theme
+                                                .colorScheme.onSurfaceVariant,
+                                          ),
+                                        );
+                                      }
+                                      return Column(
+                                        children: assigned
+                                            .map(
+                                              (shipment) => ShipmentListTile(
+                                                shipment: shipment,
+                                                trailing: IconButton(
+                                                  tooltip:
+                                                      'Cancel & find another driver',
+                                                  icon: Icon(
+                                                    Icons.cancel_outlined,
+                                                    color: theme
+                                                        .colorScheme.error,
+                                                  ),
+                                                  onPressed: () =>
+                                                      _cancelAssignedJob(
+                                                    context,
+                                                    ref,
+                                                    shipment,
+                                                  ),
+                                                ),
+                                                onTap: () =>
+                                                    _cancelAssignedJob(
+                                                  context,
+                                                  ref,
+                                                  shipment,
+                                                ),
+                                              ),
+                                            )
+                                            .toList(),
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                            ],
                           ],
                         );
                       },
@@ -246,6 +336,61 @@ class DispatcherHomeScreen extends ConsumerWidget {
         },
       ),
     );
+  }
+
+  Future<void> _cancelAssignedJob(
+    BuildContext context,
+    WidgetRef ref,
+    Shipment shipment,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Cancel assignment?'),
+        content: Text(
+          'Release ${shipment.trackingNumber} from the current driver and '
+          'auto-assign another driver in the same preferred zone?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Cancel & reassign'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      final result = await ref
+          .read(dispatcherApiDataSourceProvider)
+          .cancelAssignmentAndReassign(cnNo: shipment.trackingNumber);
+      if (!context.mounted) return;
+      final reassigned = result['reassigned'];
+      String message = 'Assignment cancelled';
+      if (reassigned is Map && reassigned['ok'] == true) {
+        final name = (reassigned['fullName'] ?? 'another driver').toString();
+        message = 'Reassigned to $name';
+      } else if (reassigned is Map && reassigned['ok'] == false) {
+        message =
+            'Cancelled. No other driver available — job moved to unassigned.';
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+      ref.invalidate(zoneShipmentsProvider);
+      ref.invalidate(assignedShipmentsProvider);
+      ref.invalidate(zoneDriversProvider);
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not cancel: $e')),
+      );
+    }
   }
 }
 

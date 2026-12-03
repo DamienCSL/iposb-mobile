@@ -10,9 +10,13 @@ abstract final class CustomerOrderMapper {
     String customerId = '',
   }) {
     final cn = (order['cnNo'] ?? '').toString();
-    final code = (order['lastMobileStatus'] ?? order['status'] ?? 'BDE')
-        .toString()
-        .toUpperCase();
+    final headerStatus = (order['status'] ?? 'BDE').toString().toUpperCase();
+    final last = (order['lastMobileStatus'] ?? '').toString().toUpperCase();
+    // Prefer terminal header holds (cancelled / unpaid) over an older ACC/PKU track.
+    final code = (IposbStatusMap.isCancelledCode(headerStatus) ||
+            headerStatus == 'AWAITING_PAYMENT')
+        ? headerStatus
+        : (last.isNotEmpty ? last : headerStatus);
     final created =
         DateTime.tryParse((order['createdAt'] ?? '').toString()) ??
         DateTime.now();
@@ -27,6 +31,13 @@ abstract final class CustomerOrderMapper {
         assignedDriver == null || '$assignedDriver' == 'null'
         ? null
         : '$assignedDriver';
+    final status = statusFromCnCode(code);
+    final cancelled = status == ShipmentStatus.cancelled;
+    final codStatus = order['codStatus']?.toString();
+    // Prefer explicit API isCod; never treat leftover payMode=COD after cancel as active COD.
+    final isCod = !cancelled &&
+        order['isCod'] == true &&
+        (codStatus?.toUpperCase() != 'VOID');
 
     return Shipment(
       id: cn,
@@ -47,7 +58,7 @@ abstract final class CustomerOrderMapper {
       weightKg: (order['weight'] as num?)?.toDouble() ?? 1,
       packageCount: (order['pieces'] as num?)?.toInt() ?? 1,
       packageDescription: null,
-      status: statusFromCnCode(code),
+      status: status,
       createdAt: created,
       updatedAt:
           DateTime.tryParse((order['updatedAt'] ?? '').toString()) ?? created,
@@ -56,6 +67,18 @@ abstract final class CustomerOrderMapper {
       destinationDropPointId: order['destinationDropPointId']?.toString(),
       originHubId: order['plannedViaHub']?.toString(),
       destinationHubId: order['plannedDestHub']?.toString(),
+      isCod: isCod,
+      payMode: order['payMode']?.toString(),
+      codStatus: codStatus,
+      expectedCodAmt: isCod
+          ? _toDouble(order['expectedAmt'] ?? order['cashAmt'])
+          : null,
+      collectedCodAmt: isCod ? _toDouble(order['collectedAmt']) : null,
+      totalAmount: _toDouble(order['totalAmount']),
+      invoiceNo: order['invoiceNo']?.toString(),
+      invoicePaid: order['invoicePaid'] == true ||
+          (order['invoiceStatus']?.toString().toUpperCase() == 'PAY'),
+      customerLabel: order['customerLabel']?.toString(),
     );
   }
 
@@ -66,11 +89,20 @@ abstract final class CustomerOrderMapper {
 
   static ShipmentStatus statusFromCnCode(String code) {
     final upper = code.toUpperCase();
-    if (upper == 'CAN') return ShipmentStatus.cancelled;
+    if (IposbStatusMap.isCancelledCode(upper)) return ShipmentStatus.cancelled;
     if (const {'POD', 'PCC', 'PFP', 'PCB', 'PAE'}.contains(upper)) {
       return ShipmentStatus.delivered;
     }
-    if (const {'UND', 'OVN', 'N13', 'N12', 'N9', 'UTL'}.contains(upper)) {
+    if (const {
+      'UND',
+      'OVN',
+      'N13',
+      'N12',
+      'N9',
+      'UTL',
+      'RDL',
+      'ADR',
+    }.contains(upper)) {
       return ShipmentStatus.failed;
     }
     if (const {
@@ -81,6 +113,7 @@ abstract final class CustomerOrderMapper {
       'CPA',
       'CPI',
       'SCN',
+      'RSC',
     }.contains(upper)) {
       return ShipmentStatus.outForDelivery;
     }
@@ -90,19 +123,29 @@ abstract final class CustomerOrderMapper {
     // Prefer customer label semantics for everything else.
     final label = IposbStatusMap.customerLabelOf(upper);
     return switch (label) {
-      'Pending Pickup' => ShipmentStatus.pending,
+      'Order Confirmed' || 'Pending Pickup' => ShipmentStatus.pending,
+      'Awaiting Pickup' ||
       'Courier Assigned' ||
       'Assigned — awaiting pickup' => ShipmentStatus.assigned,
-      'Collected' => ShipmentStatus.pickedUp,
+      'Shipment Picked Up' || 'Collected' => ShipmentStatus.pickedUp,
       'Out for Delivery' ||
       'To Be Delivered' ||
+      'Awaiting Collection at Station' ||
       'Ready for Self-Collection' ||
       'At Collection Point' ||
       'Self-Collection Notice Sent' ||
-      'Preparing for Delivery' => ShipmentStatus.outForDelivery,
+      'Arrived at Delivery Station' ||
+      'Preparing for Delivery' ||
+      'Customer Request Reschedule' => ShipmentStatus.outForDelivery,
       'Delivered' || 'Signed / Delivered' => ShipmentStatus.delivered,
+      'Unsuccessful Delivery Attempt' ||
+      'Awaiting Redelivery' ||
+      'Address Issue' ||
       'Delivery Unsuccessful' ||
       'Delivery Delayed' ||
+      'Damaged Parcel' ||
+      'Lost Shipment' ||
+      'Shipment Held' ||
       'Problematic / Delayed' => ShipmentStatus.failed,
       _ => ShipmentStatus.inTransit,
     };

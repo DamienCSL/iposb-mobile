@@ -1,17 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-import 'package:qr_flutter/qr_flutter.dart';
-
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../../../core/config/env.dart';
+import '../../../../core/constants/iposb_status_map.dart';
 import '../../../../core/constants/route_paths.dart';
 import '../../../../core/utils/google_maps_launcher.dart';
 import '../../../../core/utils/provider_refresh.dart';
-import '../../../../core/utils/shipment_qr_payload.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
+import '../../../../shared/widgets/shipment_scan_label.dart';
 import '../../../driver/domain/entities/driver_task.dart';
+import '../../../driver/presentation/widgets/pod_delivery_flow.dart';
 import '../../../ops_map/presentation/screens/driver_navigate_screen.dart';
 import '../../../shipment/presentation/providers/shipment_providers.dart';
 import '../../../shipment/presentation/widgets/shipment_status_chip.dart';
@@ -86,20 +86,26 @@ class HubWorkerTaskDetailScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Chip(
-                            avatar: Icon(
-                              task.type == DriverTaskType.pickup
-                                  ? Icons.upload_outlined
-                                  : Icons.download_outlined,
-                              size: 16,
+                      SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            Chip(
+                              avatar: Icon(
+                                task.type == DriverTaskType.pickup
+                                    ? Icons.upload_outlined
+                                    : Icons.download_outlined,
+                                size: 16,
+                              ),
+                              label: Text(task.type.label),
                             ),
-                            label: Text(task.type.label),
-                          ),
-                          const Spacer(),
-                          ShipmentStatusChip(status: shipment.status),
-                        ],
+                            ShipmentStatusChip(status: shipment.status),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 12),
                       Text(
@@ -116,6 +122,15 @@ class HubWorkerTaskDetailScreen extends ConsumerWidget {
                         value:
                             '${shipment.packageCount} pkg · ${shipment.weightKg} kg',
                       ),
+                      if (shipment.isCod)
+                        _Row(
+                          label: 'COD',
+                          value: [
+                            shipment.codStatusLabel,
+                            if (shipment.expectedCodAmt != null)
+                              'RM ${shipment.expectedCodAmt!.toStringAsFixed(2)}',
+                          ].join(' · '),
+                        ),
                       if (shipment.eta != null)
                         _Row(
                           label: 'ETA',
@@ -124,23 +139,19 @@ class HubWorkerTaskDetailScreen extends ConsumerWidget {
                           ),
                         ),
                       const SizedBox(height: 12),
-                      Center(
-                        child: QrImageView(
-                          data: ShipmentQrPayload.encode(
-                            shipment.trackingNumber,
-                          ),
-                          size: 140,
-                          backgroundColor: Colors.white,
-                        ),
+                      ShipmentScanLabel(
+                        cnNo: shipment.trackingNumber,
+                        compact: true,
                       ),
-                      const SizedBox(height: 4),
-                      Center(
-                        child: Text(
-                          'Scan this QR to update status',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: () => showShipmentScanLabel(
+                          context,
+                          cnNo: shipment.trackingNumber,
+                          title: 'Driver / dispatcher scan',
                         ),
+                        icon: const Icon(Icons.fullscreen),
+                        label: const Text('Enlarge barcode for scanning'),
                       ),
                       const SizedBox(height: 12),
                       FilledButton.icon(
@@ -211,6 +222,41 @@ class HubWorkerTaskDetailScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 12),
+              if (Env.useDriverApi) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'This job is assigned to you and must be completed. '
+                    'Only dispatch / ops can reassign it.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSecondaryContainer,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => context.push(
+                    RoutePaths.chatFor(
+                      cnNo: shipment.trackingNumber,
+                      threadType: task.type == DriverTaskType.pickup
+                          ? 'pickup'
+                          : 'delivery',
+                    ),
+                  ),
+                  icon: const Icon(Icons.chat_outlined),
+                  label: Text(
+                    task.type == DriverTaskType.pickup
+                        ? 'Pickup chat with seller'
+                        : 'Delivery chat with receiver',
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
               if (task.availableActions.isEmpty)
                 Text(
                   'No actions available for the current status.',
@@ -261,6 +307,34 @@ class HubWorkerTaskDetailScreen extends ConsumerWidget {
     DriverTask task,
     DriverStatusAction action,
   ) async {
+    final apiStatus = action.apiStatus ?? '';
+    if (Env.useDriverApi && IposbStatusMap.isDeliveredPod(apiStatus)) {
+      final ok = await completePodDelivery(
+        context: context,
+        ref: ref,
+        cnNo: task.trackingNumber,
+        defaultRecipientName: task.shipment.packageDescription,
+        useOpsScan: false,
+        originLoc: task.shipment.originZone,
+        destinationLoc: task.shipment.destinationZone,
+        requireCodAmount:
+            task.shipment.isCod && !task.shipment.isCodCollected,
+        expectedCodAmt: task.shipment.expectedCodAmt,
+      );
+      if (!context.mounted || !ok) return;
+      await Future.wait([
+        refreshAndWait(ref, hubWorkerTaskDetailProvider(task.id).future),
+        refreshAndWait(ref, hubPickupTasksProvider.future),
+        refreshAndWait(ref, hubDeliveryTasksProvider.future),
+        refreshAndWait(ref, shipmentHistoryProvider(task.id).future),
+      ]);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Delivered with proof of delivery')),
+      );
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

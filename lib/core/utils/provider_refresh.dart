@@ -12,9 +12,6 @@ Future<T> refreshAndWait<T>(
 }
 
 /// Same helper for use inside ViewModels / notifiers that only have [Ref].
-Future<T> refreshAndWaitRef<T>(
-  Ref ref,
-  Refreshable<Future<T>> providerFuture,
-) {
+Future<T> refreshAndWaitRef<T>(Ref ref, Refreshable<Future<T>> providerFuture) {
   return ref.refresh(providerFuture);
 }

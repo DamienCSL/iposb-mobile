@@ -42,5 +42,8 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Built APKs / local dist artifacts
+/dist/
+
 # Environment secrets
 .env

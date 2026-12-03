@@ -22,10 +22,10 @@ enum AddressBookKind {
   String get apiValue => name;
 
   String get label => switch (this) {
-        AddressBookKind.pickup => 'Pickup',
-        AddressBookKind.delivery => 'Delivery',
-        AddressBookKind.both => 'Pickup & delivery',
-      };
+    AddressBookKind.pickup => 'Pickup',
+    AddressBookKind.delivery => 'Delivery',
+    AddressBookKind.both => 'Pickup & delivery',
+  };
 
   bool matchesFilter(AddressBookKind filter) {
     if (this == AddressBookKind.both) return true;
@@ -67,6 +67,22 @@ class SavedAddress extends Equatable {
     return '$address$cityPart';
   }
 
+  /// Case-insensitive match across label, address, contact, phone, city, and zone.
+  bool matchesQuery(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    bool hit(String? value) =>
+        value != null && value.toLowerCase().contains(q);
+    return hit(label) ||
+        hit(address) ||
+        hit(contactName) ||
+        hit(phone) ||
+        hit(city) ||
+        hit(state) ||
+        hit(zoneCode) ||
+        hit(summary);
+  }
+
   bool get hasCoordinates => lat != null && lng != null;
 
   PickedLocation? toPickedLocation() {
@@ -103,19 +119,19 @@ class SavedAddress extends Equatable {
   }
 
   Map<String, dynamic> toCreateBody() => {
-        'label': label,
-        'kind': kind.apiValue,
-        'address': address,
-        if (contactName != null && contactName!.isNotEmpty)
-          'contactName': contactName,
-        if (phone != null && phone!.isNotEmpty) 'phone': phone,
-        if (city != null && city!.isNotEmpty) 'city': city,
-        'state': state,
-        if (zoneCode != null && zoneCode!.isNotEmpty) 'zoneCode': zoneCode,
-        if (lat != null) 'lat': lat,
-        if (lng != null) 'lng': lng,
-        'isDefault': isDefault,
-      };
+    'label': label,
+    'kind': kind.apiValue,
+    'address': address,
+    if (contactName != null && contactName!.isNotEmpty)
+      'contactName': contactName,
+    if (phone != null && phone!.isNotEmpty) 'phone': phone,
+    if (city != null && city!.isNotEmpty) 'city': city,
+    'state': state,
+    if (zoneCode != null && zoneCode!.isNotEmpty) 'zoneCode': zoneCode,
+    if (lat != null) 'lat': lat,
+    if (lng != null) 'lng': lng,
+    'isDefault': isDefault,
+  };
 
   @override
   List<Object?> get props => [id, label, address, kind];

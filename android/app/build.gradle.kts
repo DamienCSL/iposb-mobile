@@ -30,6 +30,29 @@ android {
         versionName = flutter.versionName
     }
 
+    // One APK per delivery node role: flutter build apk --flavor <name> (see scripts/build-apk.ps1).
+    // "dev" keeps the original package id with every role enabled for testing.
+    flavorDimensions += "app"
+    productFlavors {
+        val apps = linkedMapOf(
+            "dev" to ("" to "IPOSB Dev"),
+            "customer" to (".customer" to "IPOSB"),
+            "hub" to (".hub" to "IPOSB Hub"),
+            "station" to (".station" to "IPOSB Delivery Point"),
+            "droppoint" to (".droppoint" to "IPOSB Drop Point"),
+            "linehaul" to (".linehaul" to "IPOSB Linehaul"),
+            "cargo" to (".cargo" to "IPOSB Cargo"),
+            "courier" to (".courier" to "IPOSB Courier"),
+        )
+        apps.forEach { (flavor, cfg) ->
+            create(flavor) {
+                dimension = "app"
+                if (cfg.first.isNotEmpty()) applicationIdSuffix = cfg.first
+                resValue("string", "app_name", cfg.second)
+            }
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

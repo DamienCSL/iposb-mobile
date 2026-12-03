@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../../../../core/constants/demo_zones.dart';
 import '../../../../core/constants/sabah_geo.dart';
+import '../../data/driver_location_service.dart';
 import '../../data/osrm_route_service.dart';
 import '../../data/sabah_geocoder.dart';
 import '../../domain/entities/picked_location.dart';
@@ -63,10 +64,12 @@ class _OpsMapScreenState extends State<OpsMapScreen> {
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
 
+  final _location = DriverLocationService();
   Timer? _debounce;
   List<GeocodeSuggestion> _suggestions = const [];
   bool _searching = false;
   bool _resolvingPin = false;
+  bool _locating = false;
   String? _pinResolveError;
   String? _searchError;
   late LatLng _pin;
@@ -236,6 +239,48 @@ class _OpsMapScreenState extends State<OpsMapScreen> {
     _resolvePin(point);
   }
 
+  Future<void> _useCurrentLocation() async {
+    if (_locating || _resolvingPin) return;
+    setState(() => _locating = true);
+    final fix = await _location.currentFix();
+    if (!mounted) return;
+    if (!fix.ok || fix.point == null) {
+      setState(() => _locating = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(fix.error ?? 'Could not get current location.')),
+      );
+      return;
+    }
+
+    final point = fix.point!;
+    if (!SabahGeo.contains(point)) {
+      setState(() => _locating = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Your GPS is outside Sabah. Move closer or search an address instead.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _pin = point;
+      _searchController.clear();
+      _suggestions = const [];
+      _searchError = null;
+      _locating = false;
+    });
+    _mapController.move(point, 16);
+    await _resolvePin(point);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pinned to your current location.')),
+      );
+    }
+  }
+
   void _confirm() {
     final picked = _picked;
     if (picked == null) return;
@@ -307,6 +352,24 @@ class _OpsMapScreenState extends State<OpsMapScreen> {
                                     });
                                   },
                                 )),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: (_locating || _resolvingPin)
+                      ? null
+                      : _useCurrentLocation,
+                  icon: _locating
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.my_location),
+                  label: Text(
+                    _locating
+                        ? 'Getting your location…'
+                        : 'Use current location',
                   ),
                 ),
                 if (_searchError != null) ...[
@@ -466,85 +529,114 @@ class _OpsMapScreenState extends State<OpsMapScreen> {
                     child: LinearProgressIndicator(),
                   ),
                 Positioned(
+                  top: 12,
+                  right: 12,
+                  child: Material(
+                    elevation: 3,
+                    shape: const CircleBorder(),
+                    color: theme.colorScheme.surface,
+                    child: IconButton(
+                      tooltip: 'Use current location',
+                      onPressed: (_locating || _resolvingPin)
+                          ? null
+                          : _useCurrentLocation,
+                      icon: _locating
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              Icons.my_location,
+                              color: theme.colorScheme.primary,
+                            ),
+                    ),
+                  ),
+                ),
+                Positioned(
                   left: 16,
                   right: 16,
+                  top: 16,
                   bottom: 16,
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            widget.routeHint ??
-                                (widget.showRouteNetwork
-                                    ? 'Blue line = driving route. Hubs/drop points mark the network.'
-                                    : 'Search first, then tap the map to move the pin for a more accurate address.'),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          if (routeSummary != null) ...[
-                            const SizedBox(height: 8),
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Card(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                             Text(
-                              routeSummary,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
+                              widget.routeHint ??
+                                  (widget.showRouteNetwork
+                                      ? 'Blue line = driving route. Hubs/drop points mark the network.'
+                                      : 'Use current location, search an address, or tap the map to move the pin.'),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
                               ),
                             ),
-                          ],
-                          const SizedBox(height: 10),
-                          if (_resolvingPin)
-                            const LinearProgressIndicator()
-                          else ...[
-                            if (_pinResolveError != null) ...[
-                              Text(
-                                _pinResolveError!,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.error,
-                                ),
-                              ),
+                            if (routeSummary != null) ...[
                               const SizedBox(height: 8),
+                              Text(
+                                routeSummary,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ],
-                            Text(
-                              _picked?.shortSummary ?? 'Resolving address…',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              children: [
-                                Chip(
-                                  avatar: const Icon(
-                                    Icons.map_outlined,
-                                    size: 16,
-                                  ),
-                                  label: Text(DemoZones.labelOf(zoneCode)),
-                                ),
-                                Chip(
-                                  label: Text(
-                                    '${_pin.latitude.toStringAsFixed(5)}, '
-                                    '${_pin.longitude.toStringAsFixed(5)}',
+                            const SizedBox(height: 10),
+                            if (_resolvingPin)
+                              const LinearProgressIndicator()
+                            else ...[
+                              if (_pinResolveError != null) ...[
+                                Text(
+                                  _pinResolveError!,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.error,
                                   ),
                                 ),
+                                const SizedBox(height: 8),
                               ],
-                            ),
-                            const SizedBox(height: 12),
-                            FilledButton.icon(
-                              onPressed: _picked == null ? null : _confirm,
-                              icon: const Icon(Icons.check),
-                              label: Text(
-                                widget.returnPickedLocation
-                                    ? 'Confirm location'
-                                    : 'Use this pin',
+                              Text(
+                                _picked?.shortSummary ?? 'Resolving address…',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: [
+                                  Chip(
+                                    avatar: const Icon(
+                                      Icons.map_outlined,
+                                      size: 16,
+                                    ),
+                                    label: Text(DemoZones.labelOf(zoneCode)),
+                                  ),
+                                  Chip(
+                                    label: Text(
+                                      '${_pin.latitude.toStringAsFixed(5)}, '
+                                      '${_pin.longitude.toStringAsFixed(5)}',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              FilledButton.icon(
+                                onPressed: _picked == null ? null : _confirm,
+                                icon: const Icon(Icons.check),
+                                label: Text(
+                                  widget.returnPickedLocation
+                                      ? 'Confirm location'
+                                      : 'Use this pin',
+                                ),
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ),

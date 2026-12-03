@@ -39,8 +39,9 @@ class RegisterState {
     return RegisterState(
       isLoading: isLoading ?? this.isLoading,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
-      pendingMessage:
-          clearPending ? null : (pendingMessage ?? this.pendingMessage),
+      pendingMessage: clearPending
+          ? null
+          : (pendingMessage ?? this.pendingMessage),
       selectedRole: selectedRole ?? this.selectedRole,
       preferredZones: preferredZones ?? this.preferredZones,
     );
@@ -55,7 +56,9 @@ class RegisterViewModel extends StateNotifier<RegisterState> {
   void setRole(UserRole role) {
     state = state.copyWith(
       selectedRole: role,
-      preferredZones: role == UserRole.customer ? const [] : state.preferredZones,
+      preferredZones: role == UserRole.customer
+          ? const []
+          : state.preferredZones,
     );
   }
 
@@ -74,10 +77,15 @@ class RegisterViewModel extends StateNotifier<RegisterState> {
     required String email,
     required String password,
     String? phone,
+    String? referralCode,
   }) async {
     if (state.isLoading) return false;
 
-    state = state.copyWith(isLoading: true, clearError: true, clearPending: true);
+    state = state.copyWith(
+      isLoading: true,
+      clearError: true,
+      clearPending: true,
+    );
 
     try {
       if (Env.useDriverApi && !Env.isSupabaseConfigured) {
@@ -88,20 +96,24 @@ class RegisterViewModel extends StateNotifier<RegisterState> {
           return false;
         }
         final role = state.selectedRole;
-        await _ref.read(driverApiSessionProvider.notifier).signUp(
+        await _ref
+            .read(driverApiSessionProvider.notifier)
+            .signUp(
               email: email,
               password: password,
               fullName: fullName,
               role: role,
               phone: phone,
-              preferredZones:
-                  state.needsZones ? state.preferredZones : null,
+              preferredZones: state.needsZones ? state.preferredZones : null,
+              referralCode: referralCode,
             );
         _ref.invalidate(currentUserProfileProvider);
         return true;
       }
 
-      final result = await _ref.read(authRepositoryProvider).signUp(
+      final result = await _ref
+          .read(authRepositoryProvider)
+          .signUp(
             email: email,
             password: password,
             fullName: fullName,
@@ -135,8 +147,8 @@ class RegisterViewModel extends StateNotifier<RegisterState> {
 
 final registerViewModelProvider =
     StateNotifierProvider<RegisterViewModel, RegisterState>((ref) {
-  return RegisterViewModel(ref);
-});
+      return RegisterViewModel(ref);
+    });
 
 /// Zones shown on register / profile pickers.
 List<String> get registerZoneChoices => DemoZones.all;

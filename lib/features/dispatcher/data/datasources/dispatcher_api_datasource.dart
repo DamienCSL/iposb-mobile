@@ -1,6 +1,7 @@
 import '../../../../core/errors/exceptions.dart';
 import '../../../../core/network/driver_api_client.dart';
 import '../../../../core/network/driver_api_session.dart';
+import '../../../../core/utils/api_datetime.dart';
 import '../../../../shared/enums/shipment_status.dart';
 import '../../../../shared/enums/user_role.dart';
 import '../../../shipment/domain/entities/shipment.dart';
@@ -95,6 +96,23 @@ class DispatcherApiDataSource {
         .asyncMap((_) => getUnassignedJobs());
   }
 
+  Future<List<Shipment>> getAssignedJobs() async {
+    final json = await _api.getJson(
+      '/dispatch/jobs',
+      query: {'limit': '50', 'assigned': '1'},
+    );
+    final jobs = json['jobs'] as List<dynamic>? ?? const [];
+    return jobs
+        .map((raw) => _shipmentFromJob(Map<String, dynamic>.from(raw as Map)))
+        .toList();
+  }
+
+  Stream<List<Shipment>> watchAssignedJobs() async* {
+    yield await getAssignedJobs();
+    yield* Stream.periodic(const Duration(seconds: 12))
+        .asyncMap((_) => getAssignedJobs());
+  }
+
   Future<List<ZoneDriverSummary>> getDrivers({
     String? zone,
     String jobType = 'delivery',
@@ -183,8 +201,23 @@ class DispatcherApiDataSource {
     await _api.postJson('/dispatch/assign', body: body);
   }
 
-  Future<void> unassignJob({required String cnNo}) async {
-    await _api.postJson('/dispatch/unassign', body: {'cnNo': cnNo});
+  Future<void> unassignJob({
+    required String cnNo,
+    bool reassign = false,
+  }) async {
+    await _api.postJson('/dispatch/unassign', body: {
+      'cnNo': cnNo,
+      'reassign': reassign,
+    });
+  }
+
+  Future<Map<String, dynamic>> cancelAssignmentAndReassign({
+    required String cnNo,
+  }) async {
+    return _api.postJson('/dispatch/unassign', body: {
+      'cnNo': cnNo,
+      'reassign': true,
+    });
   }
 
   ZoneDriverSummary _driverFromRow(
@@ -233,6 +266,11 @@ class DispatcherApiDataSource {
         (job['originZone'] ?? origin).toString();
     final destZone =
         (job['destinationZone'] ?? dest).toString();
+    final driverName = (job['assignedDriverName'] ?? '').toString().trim();
+    final recipient = job['recipientName']?.toString();
+    final desc = driverName.isNotEmpty
+        ? 'Driver: $driverName'
+        : recipient;
     return Shipment(
       id: cnNo,
       trackingNumber: cnNo,
@@ -247,10 +285,19 @@ class DispatcherApiDataSource {
       destinationZone: destZone,
       weightKg: (job['weight'] as num?)?.toDouble() ?? 0,
       packageCount: (job['pieces'] as num?)?.toInt() ?? 1,
-      status: ShipmentStatus.pending,
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
-      packageDescription: job['recipientName']?.toString(),
+      status: job['assignedDriverId'] != null &&
+              job['assignedDriverId'].toString() != '0' &&
+              job['assignedDriverId'].toString().isNotEmpty
+          ? ShipmentStatus.assigned
+          : ShipmentStatus.pending,
+      createdAt: _jobCreatedAt(job),
+      updatedAt: _parseJobDate(job['updatedAt']) ?? _jobCreatedAt(job),
+      packageDescription: desc,
     );
   }
+
+  static DateTime _jobCreatedAt(Map<String, dynamic> job) =>
+      jobCreatedAtOrEpoch(job);
+
+  static DateTime? _parseJobDate(Object? raw) => parseApiDateTime(raw);
 }

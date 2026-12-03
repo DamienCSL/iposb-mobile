@@ -7,6 +7,7 @@ import '../../../../core/constants/demo_zones.dart';
 import '../../../../core/constants/route_paths.dart';
 import '../../../../core/utils/provider_refresh.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
+import '../../../../shared/widgets/ui_kit.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../driver/domain/entities/driver_task.dart';
 import '../../../driver/presentation/widgets/driver_task_tile.dart';
@@ -29,20 +30,10 @@ class HubWorkerHomeScreen extends ConsumerWidget {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Hub Tasks'),
+          title: const Text('Courier tasks'),
           actions: [
             IconButton(
-              icon: const Icon(Icons.add_box_outlined),
-              tooltip: 'Demo desk',
-              onPressed: () => context.push(RoutePaths.hubWorkerDemoDesk),
-            ),
-            IconButton(
-              icon: const Icon(Icons.travel_explore),
-              tooltip: 'Track order',
-              onPressed: () => context.push(RoutePaths.trackOrder),
-            ),
-            IconButton(
-              icon: const Icon(Icons.qr_code_scanner),
+              icon: const Icon(Icons.qr_code_scanner_rounded),
               tooltip: 'Scan CN',
               onPressed: () => context.push(RoutePaths.hubWorkerScan),
             ),
@@ -57,10 +48,44 @@ class HubWorkerHomeScreen extends ConsumerWidget {
             ),
             if (!(Env.useDriverApi && !Env.isSupabaseConfigured))
               const NotificationBellButton(),
-            IconButton(
-              icon: const Icon(Icons.person_outlined),
-              tooltip: 'Profile',
-              onPressed: () => context.push(RoutePaths.profile),
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              onSelected: (value) {
+                switch (value) {
+                  case 'demo':
+                    context.push(RoutePaths.hubWorkerDemoDesk);
+                  case 'track':
+                    context.push(RoutePaths.trackOrder);
+                  case 'profile':
+                    context.push(RoutePaths.profile);
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'demo',
+                  child: ListTile(
+                    leading: Icon(Icons.add_box_outlined),
+                    title: Text('Demo desk'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'track',
+                  child: ListTile(
+                    leading: Icon(Icons.travel_explore),
+                    title: Text('Track order'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'profile',
+                  child: ListTile(
+                    leading: Icon(Icons.person_outlined),
+                    title: Text('Profile'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+              ],
             ),
           ],
           bottom: const TabBar(
@@ -74,83 +99,53 @@ class HubWorkerHomeScreen extends ConsumerWidget {
           loading: () => const AppLoadingIndicator(),
           error: (e, _) => Center(child: Text('Error: $e')),
           data: (profile) {
-            return Column(
+            return AppPageBackground(
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Hello, ${profile?.fullName ?? 'Hub Worker'}',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                      ),
-                      const SizedBox(height: 4),
-                      hubAsync.when(
-                        loading: () => const SizedBox.shrink(),
-                        error: (_, __) => Text(
-                          Env.useDriverApi
-                              ? 'Could not load driver profile from API'
-                              : 'Hub profile missing — run 011_hub_workers.sql + demo_staff.sql',
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                        data: (hub) {
-                          if (hub == null) {
-                            return Text(
-                              Env.useDriverApi
-                                  ? 'No t_driver row — run sql/002_driver_mobile_api.sql'
-                                  : 'No hub_workers row for this account.',
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            );
-                          }
-                          final zones = hub.preferredZones.isEmpty
-                              ? 'any zone'
-                              : hub.preferredZones
-                                  .map(DemoZones.labelOf)
-                                  .join(', ');
-                          return Text(
-                            Env.useDriverApi
-                                ? 'Branch ${hub.hubId} · $zones'
-                                : 'Preferred zones: $zones',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                          );
-                        },
-                      ),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: GreetingHeader(
+                    title: 'Hi, ${profile?.fullName ?? 'Courier'}',
+                    subtitle: hubAsync.when(
+                      loading: () => 'Loading route…',
+                      error: (_, __) => Env.useDriverApi
+                          ? 'Could not load driver profile from API'
+                          : 'Hub profile missing — run 011_hub_workers.sql + demo_staff.sql',
+                      data: (hub) {
+                        if (hub == null) {
+                          return Env.useDriverApi
+                              ? 'No t_driver row — run sql/002_driver_mobile_api.sql'
+                              : 'No hub_workers row for this account.';
+                        }
+                        final zones = hub.preferredZones.isEmpty
+                            ? 'any zone'
+                            : hub.preferredZones
+                                .map(DemoZones.labelOf)
+                                .join(', ');
+                        return Env.useDriverApi
+                            ? 'Branch ${hub.hubId} · $zones'
+                            : 'Preferred zones: $zones';
+                      },
+                    ),
+                    trailing: FilledButton.tonalIcon(
+                      onPressed: () => context.push(RoutePaths.hubWorkerScan),
+                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                      label: const Text('Scan'),
+                    ),
                   ),
                 ),
                 if (runSheet.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Material(
-                      color: Theme.of(context).colorScheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(12),
-                      child: ListTile(
-                        leading: const Icon(Icons.alt_route),
-                        title: Text(
-                          '${runSheet.length} consignment${runSheet.length == 1 ? '' : 's'} on route',
-                        ),
-                        subtitle: Text(
-                          'Go first: CN ${runSheet.first.cnNo} · ${runSheet.first.typeLabel}'
-                          '${runSheet.length > 1 ? ' · Next: CN ${runSheet[1].cnNo}' : ''}',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push(RoutePaths.hubWorkerMap),
-                      ),
+                    child: ActionTile(
+                      icon: Icons.alt_route_rounded,
+                      title:
+                          '${runSheet.length} stop${runSheet.length == 1 ? '' : 's'} on route',
+                      subtitle:
+                          'Next: CN ${runSheet.first.cnNo} · ${runSheet.first.typeLabel}',
+                      onTap: () => context.push(RoutePaths.hubWorkerMap),
+                      color: Theme.of(context).colorScheme.secondary,
                     ),
                   ),
                 const Expanded(
@@ -162,6 +157,7 @@ class HubWorkerHomeScreen extends ConsumerWidget {
                   ),
                 ),
               ],
+              ),
             );
           },
         ),
@@ -210,44 +206,28 @@ class _TaskList extends ConsumerWidget {
           if (tasks.isEmpty) {
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(48),
               children: [
-                Icon(
-                  type == DriverTaskType.pickup
+                EmptyState(
+                  icon: type == DriverTaskType.pickup
                       ? Icons.inventory_2_outlined
                       : Icons.local_shipping_outlined,
-                  size: 56,
-                  color: theme.colorScheme.outline,
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  type == DriverTaskType.pickup
-                      ? 'No active pickup jobs'
-                      : 'No active delivery jobs',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  Env.useDriverApi
-                      ? 'Tap Demo desk → Create CN → Assign to me → jobs appear here. Then scan hops and Track order.'
+                  title: type == DriverTaskType.pickup
+                      ? 'No pickup jobs yet'
+                      : 'No delivery jobs yet',
+                  message: Env.useDriverApi
+                      ? 'Use Demo desk to create a CN and assign it to yourself.'
                       : type == DriverTaskType.pickup
-                          ? 'When a customer creates a shipment, jobs appear here.'
-                          : 'Delivery jobs appear after the parcel reaches the destination hub.',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+                          ? 'New customer shipments will appear here.'
+                          : 'Delivery jobs appear after the parcel reaches the station.',
+                  action: Env.useDriverApi
+                      ? FilledButton.tonalIcon(
+                          onPressed: () =>
+                              context.push(RoutePaths.hubWorkerDemoDesk),
+                          icon: const Icon(Icons.add_box_outlined),
+                          label: const Text('Open Demo desk'),
+                        )
+                      : null,
                 ),
-                if (Env.useDriverApi) ...[
-                  const SizedBox(height: 16),
-                  FilledButton.tonalIcon(
-                    onPressed: () =>
-                        context.push(RoutePaths.hubWorkerDemoDesk),
-                    icon: const Icon(Icons.add_box_outlined),
-                    label: const Text('Open Demo desk'),
-                  ),
-                ],
               ],
             );
           }

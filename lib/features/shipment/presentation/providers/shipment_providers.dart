@@ -16,19 +16,19 @@ import '../../domain/entities/shipment.dart';
 import '../../domain/entities/shipment_history_entry.dart';
 import '../../domain/repositories/shipment_repository.dart';
 
-final assignmentRemoteDataSourceProvider =
-    Provider<AssignmentRemoteDataSource>((ref) {
-  return AssignmentRemoteDataSource(ref.watch(supabaseClientProvider));
-});
+final assignmentRemoteDataSourceProvider = Provider<AssignmentRemoteDataSource>(
+  (ref) {
+    return AssignmentRemoteDataSource(ref.watch(supabaseClientProvider));
+  },
+);
 
 final assignmentEngineProvider = Provider<AssignmentEngine>((ref) {
-  return RoutingAssignmentEngine(
-    ref.watch(assignmentRemoteDataSourceProvider),
-  );
+  return RoutingAssignmentEngine(ref.watch(assignmentRemoteDataSourceProvider));
 });
 
-final shipmentRemoteDataSourceProvider =
-    Provider<ShipmentRemoteDataSource>((ref) {
+final shipmentRemoteDataSourceProvider = Provider<ShipmentRemoteDataSource>((
+  ref,
+) {
   return ShipmentRemoteDataSource(ref.watch(supabaseClientProvider));
 });
 
@@ -62,8 +62,9 @@ final customerShipmentsProvider = StreamProvider<List<Shipment>>((ref) {
 
     Stream<List<Shipment>> poll() async* {
       yield await load();
-      yield* Stream.periodic(const Duration(seconds: 12))
-          .asyncMap((_) => load());
+      yield* Stream.periodic(
+        const Duration(seconds: 12),
+      ).asyncMap((_) => load());
     }
 
     return poll();
@@ -78,81 +79,81 @@ final customerShipmentsProvider = StreamProvider<List<Shipment>>((ref) {
   return ref.watch(shipmentRepositoryProvider).watchCustomerShipments(userId);
 });
 
-final shipmentDetailProvider =
-    FutureProvider.family<Shipment?, String>((ref, shipmentId) async {
+final shipmentDetailProvider = FutureProvider.family<Shipment?, String>((
+  ref,
+  shipmentId,
+) async {
   if (Env.useDriverApi && !Env.isSupabaseConfigured) {
     final api = ref.watch(driverApiClientProvider);
     final session = ref.watch(driverApiSessionProvider);
-    try {
-      final json = await api.getJson('/customer/orders/$shipmentId');
-      final order = json['order'];
-      if (order is Map) {
-        return CustomerOrderMapper.fromApi(
-          Map<String, dynamic>.from(order),
-          customerId: session?.uid ?? '',
-        );
-      }
-    } catch (_) {
-      return null;
+    final json = await api.getJson('/customer/orders/$shipmentId');
+    final order = json['order'];
+    if (order is Map) {
+      return CustomerOrderMapper.fromApi(
+        Map<String, dynamic>.from(order),
+        customerId: session?.uid ?? '',
+      );
     }
     return null;
   }
 
-  final result =
-      await ref.watch(shipmentRepositoryProvider).getShipmentById(shipmentId);
-  return result.when(
-    success: (shipment) => shipment,
-    failure: (_) => null,
-  );
+  final result = await ref
+      .watch(shipmentRepositoryProvider)
+      .getShipmentById(shipmentId);
+  return result.when(success: (shipment) => shipment, failure: (_) => null);
 });
 
 final shipmentHistoryProvider =
-    FutureProvider.family<List<ShipmentHistoryEntry>, String>(
-        (ref, shipmentId) async {
-  if (Env.useDriverApi && !Env.isSupabaseConfigured) {
-    final api = ref.watch(driverApiClientProvider);
-    try {
-      final json = await api.getPublicJson('/tracking/$shipmentId');
-      final timeline = json['timeline'];
-      if (timeline is! List) return const [];
-      final entries = <ShipmentHistoryEntry>[];
-      for (var i = 0; i < timeline.length; i++) {
-        final raw = timeline[i];
-        if (raw is! Map) continue;
-        final row = Map<String, dynamic>.from(raw);
-        final code = (row['statusCode'] ?? '').toString();
-        final label = (row['customerLabel'] ?? '').toString().trim().isNotEmpty
-            ? (row['customerLabel'] ?? '').toString()
-            : IposbStatusMap.detailLabelOf(
-                code,
-                location: row['location']?.toString(),
-              );
-        final short = (row['shortLabel'] ?? '').toString().trim().isNotEmpty
-            ? (row['shortLabel'] ?? '').toString()
-            : IposbStatusMap.customerLabelOf(code);
-        entries.add(
-          ShipmentHistoryEntry(
-            id: '$shipmentId-$i',
-            shipmentId: shipmentId,
-            status: CustomerOrderMapper.statusFromCnCode(code),
-            description: label,
-            shortLabel: short,
-            performedBy: row['by']?.toString(),
-            createdAt: DateTime.tryParse((row['at'] ?? '').toString()) ??
-                DateTime.now(),
-          ),
-        );
+    FutureProvider.family<List<ShipmentHistoryEntry>, String>((
+      ref,
+      shipmentId,
+    ) async {
+      if (Env.useDriverApi && !Env.isSupabaseConfigured) {
+        final api = ref.watch(driverApiClientProvider);
+        try {
+          final json = await api.getPublicJson('/tracking/$shipmentId');
+          final timeline = json['timeline'];
+          if (timeline is! List) return const [];
+          final entries = <ShipmentHistoryEntry>[];
+          for (var i = 0; i < timeline.length; i++) {
+            final raw = timeline[i];
+            if (raw is! Map) continue;
+            final row = Map<String, dynamic>.from(raw);
+            final code = (row['statusCode'] ?? '').toString();
+            final label =
+                (row['customerLabel'] ?? '').toString().trim().isNotEmpty
+                ? (row['customerLabel'] ?? '').toString()
+                : IposbStatusMap.detailLabelOf(
+                    code,
+                    location: row['location']?.toString(),
+                  );
+            final short = (row['shortLabel'] ?? '').toString().trim().isNotEmpty
+                ? (row['shortLabel'] ?? '').toString()
+                : IposbStatusMap.customerLabelOf(code);
+            entries.add(
+              ShipmentHistoryEntry(
+                id: '$shipmentId-$i',
+                shipmentId: shipmentId,
+                status: CustomerOrderMapper.statusFromCnCode(code),
+                description: label,
+                shortLabel: short,
+                performedBy: row['by']?.toString(),
+                createdAt:
+                    DateTime.tryParse((row['at'] ?? '').toString()) ??
+                    DateTime.now(),
+              ),
+            );
+          }
+          return entries;
+        } catch (_) {
+          return const [];
+        }
       }
-      return entries;
-    } catch (_) {
-      return const [];
-    }
-  }
-  final result = await ref
-      .watch(shipmentRepositoryProvider)
-      .getShipmentHistory(shipmentId);
-  return result.when(
-    success: (entries) => entries,
-    failure: (_) => const [],
-  );
-});
+      final result = await ref
+          .watch(shipmentRepositoryProvider)
+          .getShipmentHistory(shipmentId);
+      return result.when(
+        success: (entries) => entries,
+        failure: (_) => const [],
+      );
+    });

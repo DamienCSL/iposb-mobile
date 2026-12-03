@@ -1,4 +1,6 @@
 const { query, withTransaction } = require('./db');
+const fs = require('fs');
+const path = require('path');
 const {
   TO_CN_STATUS,
   isAllowedTransition,
@@ -12,6 +14,72 @@ const {
 const { sendFcm } = require('./firebase');
 
 const TRACK_IN = TRACK_STATUS_LIST.map((s) => `'${s}'`).join(',');
+
+function isDeliveredPodStatus(status) {
+  return ['POD', 'PCC', 'PFP', 'PCB'].includes(String(status || '').toUpperCase());
+}
+
+function persistPodPhoto(cnNo, body) {
+  const b64Raw = String(body?.photoBase64 || '');
+  let photoUrl = null;
+  if (b64Raw) {
+    const b64 = b64Raw.includes(',') ? b64Raw.slice(b64Raw.indexOf(',') + 1) : b64Raw;
+    const bin = Buffer.from(b64, 'base64');
+    if (bin.length < 32) {
+      const err = new Error('Invalid photoBase64 (expect JPEG/PNG)');
+      err.status = 400;
+      throw err;
+    }
+    if (bin.length > 5 * 1024 * 1024) {
+      const err = new Error('Photo too large (max 5MB)');
+      err.status = 400;
+      throw err;
+    }
+    const dir = path.join(__dirname, '..', 'uploads', 'pod');
+    fs.mkdirSync(dir, { recursive: true });
+    const safeCn = String(cnNo).replace(/[^A-Za-z0-9_\-]/g, '_');
+    const filename = `${safeCn}_${Date.now()}.jpg`;
+    fs.writeFileSync(path.join(dir, filename), bin);
+    const publicBase = String(process.env.PUBLIC_BASE_URL || '').replace(/\/$/, '');
+    photoUrl = publicBase
+      ? `${publicBase}/uploads/pod/${filename}`
+      : `/uploads/pod/${filename}`;
+  } else if (body?.photoUrl) {
+    photoUrl = String(body.photoUrl).slice(0, 512);
+  }
+  return photoUrl;
+}
+
+async function applyDeliveredPod(cnNo, body, actor, requireAssigned) {
+  const photoUrl = persistPodPhoto(cnNo, body);
+  if (!photoUrl) {
+    const err = new Error('POD photo is required');
+    err.status = 400;
+    throw err;
+  }
+  let note = body?.note || 'POD captured via mobile app';
+  if (body?.recipientName) {
+    note += ` | received by ${String(body.recipientName).slice(0, 80)}`;
+  }
+  const result = await applyScan({
+    cnNo,
+    toStatus: STATUS.POD,
+    note,
+    failureCd: body?.failureCd || null,
+    lat: body?.lat != null ? Number(body.lat) : null,
+    lng: body?.lng != null ? Number(body.lng) : null,
+    photoUrl,
+    actor,
+    requireAssigned,
+    locId: body?.locId || body?.loc_id || null,
+  });
+  result.podPhotoUrl = photoUrl;
+  return result;
+}
+
+async function uploadPod(driver, cnNo, body) {
+  return applyDeliveredPod(cnNo, body || {}, driver, true);
+}
 
 async function getDriverByFirebaseUid(uid) {
   const rows = await query(
@@ -63,7 +131,23 @@ function mapJob(row) {
     assignedDriverId: row.assigned_driver_id,
     podPhotoUrl: row.pod_photo_url || null,
     pickupDate: row.pu_dt || null,
+    // Order booking time from t_consignment — keep stable across refreshes.
+    createdAt: formatMysqlDateTime(row.cn_dt_tm || row.cn_date),
   };
+}
+
+/** MySQL dateStrings (+08:00) → ISO-8601 with explicit Sabah offset for Flutter. */
+function formatMysqlDateTime(value) {
+  if (value == null) return null;
+  const raw = String(value).trim();
+  if (!raw) return null;
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(raw)) {
+    return raw.includes('T') ? raw : raw.replace(' ', 'T');
+  }
+  const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T');
+  // Date-only values (pu_dt style) stay date-only; datetimes get +08:00.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return normalized;
+  return `${normalized}+08:00`;
 }
 
 const JOB_SELECT = `
@@ -85,6 +169,8 @@ const JOB_SELECT = `
     c.recp_name,
     c.remarks,
     c.pu_dt,
+    c.cn_dt_tm,
+    c.cn_date,
     (
       SELECT t.cn_status FROM t_cn_track t
       WHERE t.cn_no = c.cn_no
@@ -102,7 +188,7 @@ async function listJobs(driver, type) {
      WHERE c.assigned_driver_id = ?
        AND (c.job_type = ? OR c.job_type = 'pipeline' OR (c.job_type IS NULL AND ? = 'delivery'))
        AND IFNULL(c.cn_status,'') NOT IN ('POD','PCC','PFP','PCB')
-     ORDER BY c.cn_no DESC
+     ORDER BY COALESCE(c.cn_dt_tm, c.cn_date) DESC, c.cn_no DESC
      LIMIT 100`,
     [driver.driver_id, jobType, jobType],
   );
@@ -145,6 +231,9 @@ async function acceptJob(driver, cnNo) {
 }
 
 async function updateStatus(driver, cnNo, body) {
+  if (isDeliveredPodStatus(body.status)) {
+    return applyDeliveredPod(cnNo, body, driver, true);
+  }
   return applyScan({
     cnNo,
     toStatus: body.status,
@@ -328,6 +417,8 @@ async function opsScan({
   lat,
   lng,
   photoUrl,
+  photoBase64,
+  recipientName,
   apiKey,
   actorName,
   locId,
@@ -337,6 +428,24 @@ async function opsScan({
     err.status = 401;
     throw err;
   }
+  const actor = { firebase_uid: 'OPS', loc_id: locId || 'BKI', upd_id: 'OPS' };
+  if (isDeliveredPodStatus(status)) {
+    return applyDeliveredPod(
+      cnNo,
+      {
+        photoBase64,
+        photoUrl,
+        recipientName,
+        note: note || `Ops POD by ${actorName || 'web'}`,
+        locId,
+        failureCd,
+        lat,
+        lng,
+      },
+      actor,
+      false,
+    );
+  }
   return applyScan({
     cnNo,
     toStatus: status,
@@ -345,7 +454,7 @@ async function opsScan({
     lat,
     lng,
     photoUrl,
-    actor: { firebase_uid: 'OPS', loc_id: locId || 'BKI', upd_id: 'OPS' },
+    actor,
     requireAssigned: false,
     locId,
   });
@@ -430,7 +539,7 @@ async function assignJob({ cnNo, firebaseUid, jobType, apiKey }) {
 
 async function getTracking(cnNo) {
   const rows = await query(
-    `SELECT cn_no, cn_status, recp_name, cn_origin, cn_dstn, remarks, pod_dt, pod_tm
+    `SELECT cn_no, cn_status, recp_name, cn_origin, cn_dstn, remarks, pod_dt, pod_tm, pod_photo_url
      FROM t_consignment WHERE cn_no = ? LIMIT 1`,
     [cnNo],
   );
@@ -464,6 +573,7 @@ async function getTracking(cnNo) {
     delivered: isTerminalDelivered(cn.cn_status),
     podDate: cn.pod_dt || null,
     podTime: cn.pod_tm || null,
+    podPhotoUrl: cn.pod_photo_url || null,
     timeline: track.map((t) => ({
       statusCode: t.cn_status,
       customerLabel: detailLabelOf(t.cn_status, t.loc_id, t.remarks),
@@ -542,6 +652,8 @@ module.exports = {
   acceptJob,
   updateStatus,
   applyScan,
+  applyDeliveredPod,
+  uploadPod,
   opsScan,
   registerFcmToken,
   assignJob,

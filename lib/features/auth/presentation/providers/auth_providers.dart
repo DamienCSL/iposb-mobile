@@ -53,8 +53,5 @@ final currentUserProfileProvider = FutureProvider<UserProfile?>((ref) async {
   if (!repository.isAuthenticated) return null;
 
   final result = await repository.getCurrentProfile();
-  return result.when(
-    success: (profile) => profile,
-    failure: (_) => null,
-  );
+  return result.when(success: (profile) => profile, failure: (_) => null);
 });

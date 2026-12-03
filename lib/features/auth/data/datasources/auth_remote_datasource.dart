@@ -29,10 +29,7 @@ class AuthRemoteDataSource {
     try {
       AppLogger.info('Auth: signing in $email');
       final response = await _client.auth
-          .signInWithPassword(
-            email: email.trim(),
-            password: password,
-          )
+          .signInWithPassword(email: email.trim(), password: password)
           .timeout(_timeout);
 
       final userId = response.user?.id;
@@ -43,7 +40,8 @@ class AuthRemoteDataSource {
       return ensureProfile(
         userId: userId,
         email: email.trim(),
-        fullName: response.user?.userMetadata?['full_name'] as String? ??
+        fullName:
+            response.user?.userMetadata?['full_name'] as String? ??
             email.split('@').first,
         role: UserRole.fromValue(
           response.user?.userMetadata?['role'] as String? ?? 'customer',
@@ -168,8 +166,9 @@ class AuthRemoteDataSource {
             'id': userId,
             'email': email,
             'full_name': fullName,
-            'phone':
-                (phone == null || phone.trim().isEmpty) ? null : phone.trim(),
+            'phone': (phone == null || phone.trim().isEmpty)
+                ? null
+                : phone.trim(),
             'role_id': roleId,
           })
           .timeout(_timeout);
@@ -210,10 +209,7 @@ class AuthRemoteDataSource {
     try {
       await _client
           .from('users')
-          .update({
-            'full_name': fullName,
-            'phone': phone,
-          })
+          .update({'full_name': fullName, 'phone': phone})
           .eq('id', userId)
           .timeout(_timeout);
 

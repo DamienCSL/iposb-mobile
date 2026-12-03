@@ -287,6 +287,8 @@ class _DriverNavigateScreenState extends State<DriverNavigateScreen> {
                     const SizedBox(height: 4),
                     Text(
                       args.address.isEmpty ? 'Destination' : args.address,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyMedium,
                     ),
                     const SizedBox(height: 10),

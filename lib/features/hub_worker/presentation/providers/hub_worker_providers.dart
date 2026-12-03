@@ -34,21 +34,18 @@ final hubWorkerProfileProvider = FutureProvider<
       bool isAvailable,
     })?>((ref) async {
   ref.watch(authStateProvider);
-  try {
-    if (Env.useDriverApi) {
-      final session = ref.watch(driverApiSessionProvider);
-      if (session == null || session.role == UserRole.dispatcher ||
-          session.role == UserRole.customer) {
-        return null;
-      }
-      return await ref.watch(hubWorkerApiDataSourceProvider).getCurrentProfile();
+  if (Env.useDriverApi) {
+    final session = ref.watch(driverApiSessionProvider);
+    if (session == null || session.role == UserRole.dispatcher ||
+        session.role == UserRole.customer ||
+        session.isOffice) {
+      return null;
     }
-    final ds = ref.watch(hubWorkerRemoteDataSourceProvider);
-    if (ds == null) return null;
-    return await ds.getCurrentProfile();
-  } catch (_) {
-    return null;
+    return ref.watch(hubWorkerApiDataSourceProvider).getCurrentProfile();
   }
+  final ds = ref.watch(hubWorkerRemoteDataSourceProvider);
+  if (ds == null) return null;
+  return ds.getCurrentProfile();
 });
 
 final hubPickupTasksProvider = StreamProvider<List<DriverTask>>((ref) {
@@ -77,18 +74,14 @@ final hubDeliveryTasksProvider = StreamProvider<List<DriverTask>>((ref) {
 
 final hubWorkerTaskDetailProvider =
     FutureProvider.family<DriverTask?, String>((ref, shipmentId) async {
-  try {
-    if (Env.useDriverApi) {
-      return await ref
-          .watch(hubWorkerApiDataSourceProvider)
-          .getTaskByShipmentId(shipmentId);
-    }
-    final ds = ref.watch(hubWorkerRemoteDataSourceProvider);
-    if (ds == null) return null;
-    return await ds.getTaskByShipmentId(shipmentId);
-  } catch (_) {
-    return null;
+  if (Env.useDriverApi) {
+    return ref
+        .watch(hubWorkerApiDataSourceProvider)
+        .getTaskByShipmentId(shipmentId);
   }
+  final ds = ref.watch(hubWorkerRemoteDataSourceProvider);
+  if (ds == null) return null;
+  return ds.getTaskByShipmentId(shipmentId);
 });
 
 class HubWorkerActionState {
@@ -150,6 +143,65 @@ class HubWorkerActionViewModel extends StateNotifier<HubWorkerActionState> {
     } catch (e) {
       state = state.copyWith(errorMessage: e.toString());
       return false;
+    } finally {
+      if (mounted) state = state.copyWith(isLoading: false);
+    }
+  }
+
+  Future<Map<String, dynamic>?> acceptAssignment({
+    required String shipmentId,
+  }) async {
+    if (state.isLoading) return null;
+    if (!Env.useDriverApi) {
+      state = state.copyWith(
+        errorMessage: 'Accept assignment is only available in API mode',
+      );
+      return null;
+    }
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final result = await _ref
+          .read(hubWorkerApiDataSourceProvider)
+          .acceptJob(shipmentId);
+      await Future.wait([
+        refreshAndWaitRef(_ref, hubWorkerTaskDetailProvider(shipmentId).future),
+        refreshAndWaitRef(_ref, hubPickupTasksProvider.future),
+        refreshAndWaitRef(_ref, hubDeliveryTasksProvider.future),
+        refreshAndWaitRef(_ref, shipmentHistoryProvider(shipmentId).future),
+      ]);
+      return result;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return null;
+    } finally {
+      if (mounted) state = state.copyWith(isLoading: false);
+    }
+  }
+
+  Future<Map<String, dynamic>?> cancelAssignment({
+    required String shipmentId,
+    String? note,
+  }) async {
+    if (state.isLoading) return null;
+    if (!Env.useDriverApi) {
+      state = state.copyWith(
+        errorMessage: 'Decline assignment is only available in API mode',
+      );
+      return null;
+    }
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final result = await _ref
+          .read(hubWorkerApiDataSourceProvider)
+          .cancelAssignment(shipmentId, note: note, reassign: true);
+      await Future.wait([
+        refreshAndWaitRef(_ref, hubPickupTasksProvider.future),
+        refreshAndWaitRef(_ref, hubDeliveryTasksProvider.future),
+      ]);
+      return result;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return null;
     } finally {
       if (mounted) state = state.copyWith(isLoading: false);
     }

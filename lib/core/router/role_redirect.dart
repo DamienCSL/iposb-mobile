@@ -1,15 +1,31 @@
 import '../../shared/enums/user_role.dart';
+import '../config/app_flavor.dart';
 import '../constants/route_paths.dart';
 
 /// Maps a [UserRole] to its home dashboard route.
 String homePathForRole(UserRole role) {
+  final flavor = AppFlavor.current;
+  if (flavor.home != null && flavor.allows(role)) return flavor.home!;
   return switch (role) {
     UserRole.customer => RoutePaths.customerHome,
-    UserRole.hubWorker || UserRole.driver || UserRole.admin =>
-      RoutePaths.hubWorkerHome,
-    UserRole.dispatcher => RoutePaths.dispatcherHome,
+    UserRole.hubWorker ||
+    UserRole.driver ||
+    UserRole.admin => RoutePaths.hubWorkerHome,
+    UserRole.dispatcher || UserRole.storekeeper => RoutePaths.stationHome,
     UserRole.dropPoint => RoutePaths.dropPointHome,
-    UserRole.storekeeper => RoutePaths.storekeeperHome,
+    UserRole.office => RoutePaths.hubHome,
+    UserRole.linehaul => RoutePaths.linehaulHome,
+    UserRole.cargo => RoutePaths.cargoHome,
+  };
+}
+
+/// Areas a role may open besides its home (dispatcher's assign desk, linehaul's courier jobs).
+List<String> extraAreasForRole(UserRole role) {
+  return switch (role) {
+    UserRole.dispatcher ||
+    UserRole.storekeeper => const [RoutePaths.dispatcherHome],
+    UserRole.linehaul => const [RoutePaths.hubWorkerHome],
+    _ => const [],
   };
 }
 
@@ -31,6 +47,7 @@ bool canAccessRoute(UserRole role, String location) {
   if (publicRoutes.contains(location)) return true;
   if (location == RoutePaths.profile) return true;
   if (location == RoutePaths.notifications) return true;
+  if (location == RoutePaths.devLab && AppFlavor.current.isDev) return true;
 
   if (role.isHubOps) {
     if (location.startsWith(RoutePaths.hubWorkerHome)) return true;
@@ -41,6 +58,14 @@ bool canAccessRoute(UserRole role, String location) {
     if (location.startsWith(RoutePaths.dispatcherHome)) return true;
   }
 
-  final home = homePathForRole(role);
-  return location == home || location.startsWith('$home/');
+  // Shared ops tools (batch scan, public tracking).
+  if (location == RoutePaths.hubWorkerScan ||
+      location == RoutePaths.trackOrder) {
+    return true;
+  }
+
+  return [
+    homePathForRole(role),
+    ...extraAreasForRole(role),
+  ].any((area) => location == area || location.startsWith('$area/'));
 }

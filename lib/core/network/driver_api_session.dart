@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../shared/enums/user_role.dart';
+import '../config/app_flavor.dart';
 import '../config/env.dart';
 import 'driver_api_client.dart';
 import 'driver_api_providers.dart';
@@ -24,6 +25,9 @@ class DriverApiSession {
     this.preferredZones = const [],
     this.isActive = true,
     this.createdAt,
+    this.officeRole,
+    this.homeHubCode,
+    this.hubOverride,
   });
 
   final String uid;
@@ -41,7 +45,21 @@ class DriverApiSession {
   final bool isActive;
   final DateTime? createdAt;
 
+  /// Office logins only (e.g. "Hub Manager", "Super Admin").
+  final String? officeRole;
+  final String? homeHubCode;
+
+  /// Admin: hub picked in the hub app (sent as X-Hub-Code).
+  final String? hubOverride;
+
+  /// Signed in with an FMS office account (`/ops/auth/*` token).
+  bool get isOffice =>
+      role == UserRole.office ||
+      role == UserRole.cargo ||
+      role == UserRole.storekeeper;
+
   DriverApiSession copyWith({
+    UserRole? role,
     List<String>? preferredZones,
     String? displayName,
     String? phone,
@@ -55,7 +73,7 @@ class DriverApiSession {
       uid: uid,
       displayName: displayName ?? this.displayName,
       token: token,
-      role: role,
+      role: role ?? this.role,
       email: email,
       phone: phone ?? this.phone,
       userId: userId,
@@ -66,8 +84,39 @@ class DriverApiSession {
       preferredZones: preferredZones ?? this.preferredZones,
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
+      officeRole: officeRole,
+      homeHubCode: homeHubCode,
+      hubOverride: hubOverride,
     );
   }
+
+  DriverApiSession withHubOverride(String? code) {
+    return DriverApiSession(
+      uid: uid,
+      displayName: displayName,
+      token: token,
+      role: role,
+      email: email,
+      phone: phone,
+      userId: userId,
+      officeRole: officeRole,
+      homeHubCode: homeHubCode,
+      hubOverride: code,
+    );
+  }
+}
+
+/// Signed in to the wrong role APK (e.g. a courier in the Hub app).
+class WrongAppException implements Exception {
+  WrongAppException(UserRole role)
+    : message =
+          'This is the ${AppFlavor.current.appName} app. Your ${role.label} account '
+          'belongs in the ${AppFlavor.forRole(role).appName} app.';
+
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 class DriverApiSessionNotifier extends StateNotifier<DriverApiSession?> {
@@ -78,35 +127,147 @@ class DriverApiSessionNotifier extends StateNotifier<DriverApiSession?> {
   final DriverApiClient _api;
   final FlutterSecureStorage _storage;
   static const _tokenKey = 'driver_api_access_token';
+  static const _kindKey = 'driver_api_session_kind';
+  static const _hubKey = 'driver_api_hub_override';
 
   Future<void> _restore() async {
     try {
       final token = await _storage.read(key: _tokenKey);
       if (token == null || token.isEmpty || token.startsWith('demo:')) return;
       _api.accessToken = token;
+      if (await _storage.read(key: _kindKey) == 'office') {
+        final json = await _api.getJson('/ops/auth/me');
+        final map = _userMap(json);
+        if (map.isEmpty) throw StateError('Session user missing');
+        state = await _admit(
+          _officeSession(
+            map,
+            token: token,
+          ).withHubOverride(await _storage.read(key: _hubKey)),
+        );
+        return;
+      }
       final json = await _api.getJson('/auth/me');
-      final user = json['user'];
-      final map = user is Map<String, dynamic>
-          ? user
-          : user is Map
-          ? Map<String, dynamic>.from(user)
-          : <String, dynamic>{};
+      final map = _userMap(json);
       if (map.isEmpty) throw StateError('Session user missing');
-      state = _sessionFromUserMap(map, token: token);
+      state = await _admit(
+        await _withLinehaulProbe(_sessionFromUserMap(map, token: token)),
+      );
     } catch (_) {
       _api.accessToken = null;
       await _storage.delete(key: _tokenKey);
+      await _storage.delete(key: _kindKey);
     }
   }
 
-  Future<void> _persistToken() async {
+  Future<void> _persistToken({bool office = false}) async {
     final token = _api.accessToken;
     if (token != null && token.isNotEmpty && !token.startsWith('demo:')) {
       await _storage.write(key: _tokenKey, value: token);
+      await _storage.write(key: _kindKey, value: office ? 'office' : 'mobile');
+    }
+  }
+
+  /// Each role APK only keeps sessions for its own roles; others are revoked.
+  Future<DriverApiSession> _admit(DriverApiSession s) async {
+    if (AppFlavor.current.allows(s.role)) return s;
+    await _api.logout(path: s.isOffice ? '/ops/auth/logout' : '/auth/logout');
+    await _storage.delete(key: _tokenKey);
+    await _storage.delete(key: _kindKey);
+    await _storage.delete(key: _hubKey);
+    throw WrongAppException(s.role);
+  }
+
+  Map<String, dynamic> _userMap(Map<String, dynamic> json) {
+    final user = json['user'];
+    return user is Map<String, dynamic>
+        ? user
+        : user is Map
+        ? Map<String, dynamic>.from(user)
+        : <String, dynamic>{};
+  }
+
+  /// Drivers share role `driver`; linehaul drivers are the ones `/linehaul/*` accepts.
+  Future<DriverApiSession> _withLinehaulProbe(DriverApiSession s) async {
+    if (s.role != UserRole.hubWorker) return s;
+    try {
+      await _api.getJson(
+        '/linehaul/manifests',
+        query: {'scope': 'active', 'limit': '1'},
+      );
+      return s.copyWith(role: UserRole.linehaul);
+    } catch (_) {
+      return s;
+    }
+  }
+
+  /// `/auth/me` reports linehaul drivers as plain `driver`; keep the probed role.
+  DriverApiSession _keepLinehaul(
+    DriverApiSession previous,
+    DriverApiSession next,
+  ) {
+    return previous.role == UserRole.linehaul && next.role == UserRole.hubWorker
+        ? next.copyWith(role: UserRole.linehaul)
+        : next;
+  }
+
+  DriverApiSession _officeSession(
+    Map<String, dynamic> map, {
+    required String token,
+  }) {
+    final username = (map['username'] ?? '').toString();
+    final officeRole = (map['role'] ?? '')
+        .toString()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[_-]+'), ' ')
+        .trim();
+    final role = switch (officeRole) {
+      'cargo team' || 'cargo' => UserRole.cargo,
+      'storekeeper' || 'store keeper' => UserRole.storekeeper,
+      _ => UserRole.office,
+    };
+    return DriverApiSession(
+      uid: 'office:${map['id'] ?? username}',
+      displayName: (map['fullName'] ?? map['name'] ?? username).toString(),
+      token: token,
+      role: role,
+      email: username,
+      userId: int.tryParse('${map['id'] ?? 0}') ?? 0,
+      officeRole: map['role']?.toString(),
+      homeHubCode: map['homeHubCode']?.toString(),
+    );
+  }
+
+  /// Hub Manager / Admin — FMS office account (username).
+  Future<void> signInOffice({
+    required String username,
+    required String password,
+  }) async {
+    final json = await _api.loginOffice(username: username, password: password);
+    state = await _admit(
+      _officeSession(_userMap(json), token: _api.accessToken!),
+    );
+    await _storage.delete(key: _hubKey);
+    await _persistToken(office: true);
+  }
+
+  /// Admin / Super Admin: pick which hub the hub app works as.
+  Future<void> setHubOverride(String? code) async {
+    final session = state;
+    if (session == null) return;
+    final c = (code ?? '').trim().toUpperCase();
+    state = session.withHubOverride(c.isEmpty ? null : c);
+    if (c.isEmpty) {
+      await _storage.delete(key: _hubKey);
+    } else {
+      await _storage.write(key: _hubKey, value: c);
     }
   }
 
   Future<void> signInDemo({String? uid, String? displayName}) async {
+    if (!AppFlavor.current.allows(UserRole.hubWorker)) {
+      throw WrongAppException(UserRole.hubWorker);
+    }
     final id = uid ?? Env.demoDriverUid;
     _api.useDemoAuth(id);
     state = DriverApiSession(
@@ -124,7 +285,7 @@ class DriverApiSessionNotifier extends StateNotifier<DriverApiSession?> {
     required String password,
   }) async {
     final json = await _api.login(email: email, password: password);
-    state = _sessionFromAuthJson(json);
+    state = await _admit(await _withLinehaulProbe(_sessionFromAuthJson(json)));
     await _persistToken();
   }
 
@@ -135,6 +296,7 @@ class DriverApiSessionNotifier extends StateNotifier<DriverApiSession?> {
     required UserRole role,
     String? phone,
     List<String>? preferredZones,
+    String? referralCode,
   }) async {
     final apiRole = role == UserRole.hubWorker || role == UserRole.driver
         ? 'driver'
@@ -148,24 +310,23 @@ class DriverApiSessionNotifier extends StateNotifier<DriverApiSession?> {
       role: apiRole,
       phone: phone,
       preferredZones: preferredZones,
+      referralCode: referralCode,
     );
-    state = _sessionFromAuthJson(json);
+    state = await _admit(_sessionFromAuthJson(json));
     await _persistToken();
   }
 
   /// Refresh identity from GET /auth/me.
   Future<void> refreshMe() async {
     final session = state;
-    if (session == null) return;
+    if (session == null || session.isOffice) return;
     final json = await _api.getJson('/auth/me');
-    final user = json['user'];
-    final map = user is Map<String, dynamic>
-        ? user
-        : user is Map
-        ? Map<String, dynamic>.from(user)
-        : <String, dynamic>{};
+    final map = _userMap(json);
     if (map.isEmpty) return;
-    state = _sessionFromUserMap(map, token: session.token);
+    state = _keepLinehaul(
+      session,
+      _sessionFromUserMap(map, token: session.token),
+    );
   }
 
   /// Update name/phone via PATCH /auth/me (all roles).
@@ -186,7 +347,10 @@ class DriverApiSessionNotifier extends StateNotifier<DriverApiSession?> {
         ? Map<String, dynamic>.from(user)
         : <String, dynamic>{};
     if (map.isNotEmpty) {
-      state = _sessionFromUserMap(map, token: session.token);
+      state = _keepLinehaul(
+        session,
+        _sessionFromUserMap(map, token: session.token),
+      );
     } else {
       state = session.copyWith(
         displayName: fullName.trim(),
@@ -221,23 +385,29 @@ class DriverApiSessionNotifier extends StateNotifier<DriverApiSession?> {
     final token = json['token']?.toString();
     if (token != null && token.isNotEmpty) {
       _api.accessToken = token;
-      state = _sessionFromAuthJson(json);
+      state = await _admit(_sessionFromAuthJson(json));
       await _persistToken();
       return;
     }
     _api.accessToken = idToken;
-    state = DriverApiSession(
-      uid: uid,
-      displayName: displayName ?? 'IPOSB Driver',
-      token: idToken,
-      role: UserRole.hubWorker,
-      firebaseUid: uid,
+    state = await _admit(
+      DriverApiSession(
+        uid: uid,
+        displayName: displayName ?? 'IPOSB Driver',
+        token: idToken,
+        role: UserRole.hubWorker,
+        firebaseUid: uid,
+      ),
     );
   }
 
   Future<void> signOut() async {
-    await _api.logout();
+    await _api.logout(
+      path: state?.isOffice == true ? '/ops/auth/logout' : '/auth/logout',
+    );
     await _storage.delete(key: _tokenKey);
+    await _storage.delete(key: _kindKey);
+    await _storage.delete(key: _hubKey);
     state = null;
   }
 

@@ -123,7 +123,21 @@ class _TrackOrderScreenState extends ConsumerState<TrackOrderScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      _data!['customerLabel']?.toString() ?? '',
+                      () {
+                        final code =
+                            (_data!['statusCode'] ??
+                                    _data!['currentStatus'] ??
+                                    _data!['status'] ??
+                                    '')
+                                .toString()
+                                .toUpperCase();
+                        if (code == 'CAN' ||
+                            code == 'CNX' ||
+                            code == 'CXL') {
+                          return 'Cancelled';
+                        }
+                        return _data!['customerLabel']?.toString() ?? '';
+                      }(),
                       style: theme.textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.bold,
                         color: theme.colorScheme.primary,
@@ -137,6 +151,28 @@ class _TrackOrderScreenState extends ConsumerState<TrackOrderScreen> {
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
+                    if (_data!['delivered'] == true &&
+                        (_data!['podPhotoUrl']?.toString() ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        'Proof of delivery',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.network(
+                          '${_data!['podPhotoUrl']}',
+                          height: 200,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Text(
+                            'POD photo saved on server',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -149,8 +185,10 @@ class _TrackOrderScreenState extends ConsumerState<TrackOrderScreen> {
             else
               ...timeline.map((raw) {
                 final row = raw as Map<String, dynamic>;
-                final code = row['statusCode']?.toString() ?? '';
-                final label = (row['customerLabel']?.toString() ?? '').trim();
+                final code = (row['statusCode']?.toString() ?? '').toUpperCase();
+                final label = (code == 'CAN' || code == 'CNX' || code == 'CXL')
+                    ? 'Cancelled'
+                    : (row['customerLabel']?.toString() ?? '').trim();
                 final display = label.isNotEmpty
                     ? label
                     : (code.isNotEmpty

@@ -129,58 +129,67 @@ class _SetupView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Spacer(),
-          Icon(
-            Icons.settings_suggest_outlined,
-            size: 64,
-            color: theme.colorScheme.onPrimary,
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: (constraints.maxHeight - 48).clamp(0.0, double.infinity),
           ),
-          const SizedBox(height: 24),
-          Text(
-            'Setup Required',
-            style: theme.textTheme.headlineMedium?.copyWith(
-              color: theme.colorScheme.onPrimary,
-              fontWeight: FontWeight.bold,
+          child: IntrinsicHeight(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Spacer(),
+                Icon(
+                  Icons.settings_suggest_outlined,
+                  size: 64,
+                  color: theme.colorScheme.onPrimary,
+                ),
+                const SizedBox(height: 24),
+                Text(
+                  'Setup Required',
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    color: theme.colorScheme.onPrimary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Configure Supabase and run migrations before signing in.',
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: theme.colorScheme.onPrimary.withValues(alpha: 0.9),
+                  ),
+                ),
+                const SizedBox(height: 32),
+                _SetupStep(
+                  number: '1',
+                  text: 'Create a Supabase project at supabase.com',
+                  color: theme.colorScheme.onPrimary,
+                ),
+                const SizedBox(height: 12),
+                _SetupStep(
+                  number: '2',
+                  text: 'Run 001_initial_schema.sql and 002_auth_rls.sql',
+                  color: theme.colorScheme.onPrimary,
+                ),
+                const SizedBox(height: 12),
+                _SetupStep(
+                  number: '3',
+                  text: 'Update .env with SUPABASE_URL and SUPABASE_ANON_KEY',
+                  color: theme.colorScheme.onPrimary,
+                ),
+                const SizedBox(height: 12),
+                _SetupStep(
+                  number: '4',
+                  text: 'Disable email confirmation in Supabase Auth settings (demo)',
+                  color: theme.colorScheme.onPrimary,
+                ),
+                const Spacer(),
+              ],
             ),
           ),
-          const SizedBox(height: 12),
-          Text(
-            'Configure Supabase and run migrations before signing in.',
-            style: theme.textTheme.bodyLarge?.copyWith(
-              color: theme.colorScheme.onPrimary.withValues(alpha: 0.9),
-            ),
-          ),
-          const SizedBox(height: 32),
-          _SetupStep(
-            number: '1',
-            text: 'Create a Supabase project at supabase.com',
-            color: theme.colorScheme.onPrimary,
-          ),
-          const SizedBox(height: 12),
-          _SetupStep(
-            number: '2',
-            text: 'Run 001_initial_schema.sql and 002_auth_rls.sql',
-            color: theme.colorScheme.onPrimary,
-          ),
-          const SizedBox(height: 12),
-          _SetupStep(
-            number: '3',
-            text: 'Update .env with SUPABASE_URL and SUPABASE_ANON_KEY',
-            color: theme.colorScheme.onPrimary,
-          ),
-          const SizedBox(height: 12),
-          _SetupStep(
-            number: '4',
-            text: 'Disable email confirmation in Supabase Auth settings (demo)',
-            color: theme.colorScheme.onPrimary,
-          ),
-          const Spacer(),
-        ],
+        ),
       ),
     );
   }

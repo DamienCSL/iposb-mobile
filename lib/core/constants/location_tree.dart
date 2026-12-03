@@ -24,10 +24,10 @@ enum LocationLevel {
   String get apiValue => name;
 
   String get label => switch (this) {
-        LocationLevel.hub => 'Hub',
-        LocationLevel.minihub => 'Minihub',
-        LocationLevel.station => 'Station',
-      };
+    LocationLevel.hub => 'Hub',
+    LocationLevel.minihub => 'Minihub',
+    LocationLevel.station => 'Station',
+  };
 
   bool get isStationTier =>
       this == LocationLevel.minihub || this == LocationLevel.station;
@@ -99,8 +99,7 @@ class DropPointNode {
       id: int.tryParse('${json['id'] ?? 0}') ?? 0,
       code: (json['code'] ?? '').toString(),
       name: (json['name'] ?? '').toString(),
-      stationCode:
-          (json['stationCode'] ?? json['hubCode'])?.toString(),
+      stationCode: (json['stationCode'] ?? json['hubCode'])?.toString(),
       dropType: json['dropType']?.toString(),
     );
   }

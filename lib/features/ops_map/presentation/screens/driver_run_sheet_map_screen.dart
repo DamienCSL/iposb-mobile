@@ -437,6 +437,8 @@ class _StopCard extends StatelessWidget {
                       const SizedBox(height: 6),
                       Text(
                         error!,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.error,
                         ),

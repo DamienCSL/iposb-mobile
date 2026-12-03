@@ -43,7 +43,7 @@ class RoleDashboardShell extends ConsumerWidget {
         loading: () => const AppLoadingIndicator(),
         error: (e, _) => Center(child: Text('Error: $e')),
         data: (profile) {
-          return Padding(
+          return SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,42 +1,41 @@
 # Mobile E2E — Customer order to delivery
 
-Uses Flutter app in `D:\Demo Projects\Smart Routing Engine` against PHP API in `D:\iposb source code\deploy`.
+Uses Flutter app in `D:\Demo Projects\Smart Routing Engine` against **Laravel** `D:\iposb source code\iposb-api`.
+
+> See **LOCAL_SETUP.md** for the full local guide. This file is the short E2E checklist.
 
 ## Prerequisites
 
-1. MySQL/MariaDB with `bbbexpress` loaded:
-   - `sql/bbbexpress_schema.sql`
-   - `sql/legacy_compat.sql`
-   - `sql/002_driver_mobile_api.sql`
-   - `sql/003_mobile_api_complete.sql`
-2. PHP API running:
+1. MySQL/MariaDB + iposb schema:
+   ```powershell
+   cd "D:\iposb source code\iposb-api"
+   .\scripts\setup-local-db.ps1
+   ```
 
-```powershell
-cd "D:\iposb source code\deploy"
-php -S 0.0.0.0:8080 router.php
-```
+2. Laravel API:
+   ```powershell
+   php artisan serve --host=127.0.0.1 --port=8000
+   ```
+   Confirm: http://127.0.0.1:8000/api/health
 
-3. Confirm: open `http://127.0.0.1:8080/api/health`
+3. Flutter `.env` (run `.\scripts\setup-local.ps1` or set manually):
+   ```env
+   USE_DRIVER_API=true
+   DRIVER_API_URL=http://127.0.0.1:8000/api
+   DEMO_DRIVER_UID=demo-driver-kk
+   DISPATCH_API_KEY=IPOSB_dispatch
+   USE_FIREBASE=false
+   ```
 
-4. Flutter `.env`:
-
-```
-USE_DRIVER_API=true
-DRIVER_API_URL=http://127.0.0.1:8080/api
-DEMO_DRIVER_UID=demo-driver-kk
-DISPATCH_API_KEY=iposb-dispatch-dev-key
-USE_FIREBASE=false
-```
-
-Android emulator: `DRIVER_API_URL=http://10.0.2.2:8080/api`
+   Android emulator: keep `127.0.0.1` — app maps to `10.0.2.2` automatically.
 
 ## Demo accounts
 
 | Role | Email | Password |
 |------|-------|----------|
-| Customer | `customer@iposb.demo` | `customer123` |
-| Driver | `driver@iposb.demo` | `driver123` |
-| Legacy demo driver token | `demo@iposb.demo` | any |
+| Customer | customer@iposb.demo | customer123 |
+| Driver | driver@iposb.demo | driver123 |
+| Dispatcher | dispatcher@iposb.demo | dispatcher123 |
 
 ## Run the app
 
@@ -44,7 +43,6 @@ Android emulator: `DRIVER_API_URL=http://10.0.2.2:8080/api`
 cd "D:\Demo Projects\Smart Routing Engine"
 flutter pub get
 flutter run -d windows
-# or: flutter run -d chrome
 ```
 
 ## Flows
@@ -52,22 +50,30 @@ flutter run -d windows
 ### A) Customer app path
 
 1. Login as `customer@iposb.demo` / `customer123`
-2. Create shipment (map pins → New Shipment)
-3. See CN on My Shipments; Track order publicly by CN
+2. Create shipment
+3. Track on My Shipments / public track by CN
 
 ### B) Ops / driver path (Demo desk)
 
-1. Login as `driver@iposb.demo` / `driver123` (or `demo@iposb.demo`)
-2. **Hub Tasks → Demo desk** (＋ icon)
+1. Login as `driver@iposb.demo` / `driver123`
+2. **Hub Tasks → Demo desk**
 3. **Create demo CN** → **Assign to me**
-4. Driver scan hops until **Delivered (POD)**
-5. Customer Track view shows Signed / Delivered
+4. Accept → scan until **POD** (photo required)
+5. Customer track shows Delivered
 
-## API surface (v2)
+### C) Automated seed
 
-- Auth: `POST /auth/register|login|firebase|logout`, `GET /auth/me`
-- Customer: `POST|GET /customer/orders`, `GET|POST cancel /customer/orders/{cn}`
-- Driver: jobs, accept/reject/scan/POD, `PATCH /driver/me`
-- Dispatch: assign/unassign, drivers, unassigned jobs
-- Notifications: `GET /notifications`, `POST /notifications/{id}/read`
+```powershell
+cd "D:\iposb source code\iposb-api"
+.\scripts\smoke-pilot.ps1
+```
+
+Then driver logs in and completes any assigned job.
+
+## API surface (Laravel `/api`)
+
+- Auth: `POST /auth/register|login`, `GET /auth/me`
+- Customer: `POST|GET /customer/orders`, cancel preview/cancel
+- Driver: jobs, accept/reject/scan/POD
+- Dispatch: assign/unassign (header `X-Dispatch-Key`)
 - Utils: `/branches`, `/status-map`, `/tracking/{cn}`

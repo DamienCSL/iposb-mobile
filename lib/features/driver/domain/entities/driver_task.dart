@@ -18,12 +18,16 @@ class DriverTask {
     required this.type,
     this.lastMobileStatus,
     this.nextScans = const [],
+    this.assignmentPending = false,
   });
 
   final Shipment shipment;
   final DriverTaskType type;
   final String? lastMobileStatus;
   final List<String> nextScans;
+
+  /// Legacy flag — API no longer uses offer/accept; assigned jobs are mandatory.
+  final bool assignmentPending;
 
   String get id => shipment.id;
   String get trackingNumber => shipment.trackingNumber;

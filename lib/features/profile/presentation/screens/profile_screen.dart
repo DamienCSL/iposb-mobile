@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../core/config/app_flavor.dart';
 import '../../../../core/config/env.dart';
 import '../../../../core/constants/demo_zones.dart';
 import '../../../../core/constants/route_paths.dart';
 import '../../../../core/network/driver_api_session.dart';
+import '../../../../core/network/driver_api_providers.dart';
 import '../../../../shared/enums/user_role.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
 import '../../../auth/domain/entities/user_profile.dart';
@@ -30,6 +33,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _isSavingZones = false;
   bool _didRefresh = false;
   List<String> _preferredZones = const [];
+  String? _referralCode;
+  int _loyaltyPoints = 0;
 
   @override
   void initState() {
@@ -46,6 +51,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     _didRefresh = true;
     try {
       await ref.read(driverApiSessionProvider.notifier).refreshMe();
+      // Referral / loyalty info (used for cross-role sharing + points).
+      try {
+        final api = ref.read(driverApiClientProvider);
+        final json = await api.getJson('/loyalty/me');
+        if (mounted) {
+          setState(() {
+            _referralCode = json['referralCode']?.toString();
+            final rawPoints = json['points'];
+            _loyaltyPoints = rawPoints is num
+                ? rawPoints.toInt()
+                : int.tryParse('${rawPoints ?? 0}') ?? 0;
+          });
+        }
+      } catch (_) {
+        // Best-effort; keep referral card hidden if endpoint not available.
+      }
       if (mounted) ref.invalidate(currentUserProfileProvider);
     } catch (_) {
       // Older API without /auth/me — keep login payload.
@@ -246,26 +267,28 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                   ),
                 ),
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.sizeOf(ctx).height * 0.5,
-                  ),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: available.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, index) {
-                      final zone = available[index];
-                      return ListTile(
-                        leading: Icon(
-                          Icons.map_outlined,
-                          color: theme.colorScheme.primary,
-                        ),
-                        title: Text(DemoZones.labelOf(zone)),
-                        subtitle: Text(zone),
-                        onTap: () => Navigator.pop(ctx, zone),
-                      );
-                    },
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(ctx).height * 0.5,
+                    ),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: available.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, index) {
+                        final zone = available[index];
+                        return ListTile(
+                          leading: Icon(
+                            Icons.map_outlined,
+                            color: theme.colorScheme.primary,
+                          ),
+                          title: Text(DemoZones.labelOf(zone)),
+                          subtitle: Text(zone),
+                          onTap: () => Navigator.pop(ctx, zone),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ],
@@ -439,6 +462,63 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         ),
                         const SizedBox(height: 20),
                         _RoleDetailsSection(profile: profile),
+                        if (_referralCode != null) ...[
+                          const SizedBox(height: 20),
+                          _SectionLabel(label: 'Referral'),
+                          _InfoCard(
+                            children: [
+                              _InfoRow(
+                                icon: Icons.discount_outlined,
+                                label: 'Your code',
+                                value: _referralCode!,
+                              ),
+                              _InfoRow(
+                                icon: Icons.workspace_premium_outlined,
+                                label: 'Loyalty points',
+                                value: '$_loyaltyPoints pts',
+                              ),
+                              _InfoRow(
+                                icon: Icons.link_outlined,
+                                label: 'Referral link',
+                                value:
+                                    '${RoutePaths.register}?ref=$_referralCode',
+                                isLast: true,
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  8,
+                                  16,
+                                  16,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        onPressed: () async {
+                                          await Clipboard.setData(
+                                            ClipboardData(
+                                              text: _referralCode!,
+                                            ),
+                                          );
+                                          if (!context.mounted) return;
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            const SnackBar(
+                                              content: Text('Referral code copied'),
+                                            ),
+                                          );
+                                        },
+                                        icon: const Icon(Icons.copy),
+                                        label: const Text('Copy code'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                         if (_canEditZones) ...[
                           const SizedBox(height: 20),
                           _PreferredZonesCard(
@@ -463,22 +543,45 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   12,
                                   12,
                                 ),
-                                child: OutlinedButton.icon(
-                                  onPressed: _signOut,
-                                  icon: const Icon(Icons.logout),
-                                  label: const Text('Sign out'),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: scheme.error,
-                                    side: BorderSide(
-                                      color: scheme.error.withValues(
-                                        alpha: 0.45,
+                                child: Column(
+                                  children: [
+                                    if (AppFlavor.current.isDev) ...[
+                                      FilledButton.tonalIcon(
+                                        onPressed: () =>
+                                            context.push(RoutePaths.devLab),
+                                        icon: const Icon(
+                                          Icons.science_outlined,
+                                        ),
+                                        label: const Text(
+                                          'Switch role (Test Lab)',
+                                        ),
+                                        style: FilledButton.styleFrom(
+                                          minimumSize: const Size(
+                                            double.infinity,
+                                            48,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                    ],
+                                    OutlinedButton.icon(
+                                      onPressed: _signOut,
+                                      icon: const Icon(Icons.logout),
+                                      label: const Text('Sign out'),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: scheme.error,
+                                        side: BorderSide(
+                                          color: scheme.error.withValues(
+                                            alpha: 0.45,
+                                          ),
+                                        ),
+                                        minimumSize: const Size(
+                                          double.infinity,
+                                          48,
+                                        ),
                                       ),
                                     ),
-                                    minimumSize: const Size(
-                                      double.infinity,
-                                      48,
-                                    ),
-                                  ),
+                                  ],
                                 ),
                               ),
                             ],
@@ -609,12 +712,16 @@ class _HeroChip extends StatelessWidget {
         children: [
           Icon(icon, size: 15, color: Colors.white),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -755,7 +862,52 @@ class _RoleDetailsSection extends ConsumerWidget {
       case UserRole.hubWorker:
       case UserRole.driver:
       case UserRole.admin:
+      case UserRole.linehaul:
         return _HubOpsDetails(profile: profile);
+      case UserRole.office:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _SectionLabel(label: 'Hub office'),
+            _InfoCard(
+              children: [
+                const _InfoRow(
+                  icon: Icons.warehouse_outlined,
+                  label: 'Assignment',
+                  value: 'Hub manager / office',
+                ),
+                _InfoRow(
+                  icon: Icons.fingerprint,
+                  label: 'User ID',
+                  value: profile.id,
+                  isLast: true,
+                ),
+              ],
+            ),
+          ],
+        );
+      case UserRole.cargo:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _SectionLabel(label: 'Cargo team'),
+            _InfoCard(
+              children: [
+                const _InfoRow(
+                  icon: Icons.flight_takeoff_outlined,
+                  label: 'Assignment',
+                  value: 'Airport / port cargo',
+                ),
+                _InfoRow(
+                  icon: Icons.fingerprint,
+                  label: 'User ID',
+                  value: profile.id,
+                  isLast: true,
+                ),
+              ],
+            ),
+          ],
+        );
       case UserRole.dispatcher:
         return _DispatcherDetails(profile: profile);
       case UserRole.dropPoint:
@@ -790,7 +942,7 @@ class _RoleDetailsSection extends ConsumerWidget {
                 const _InfoRow(
                   icon: Icons.inventory_2_outlined,
                   label: 'Assignment',
-                  value: 'Hub storekeeper',
+                  value: 'Delivery point manager',
                 ),
                 _InfoRow(
                   icon: Icons.fingerprint,
@@ -1198,7 +1350,7 @@ class _ErrorState extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,

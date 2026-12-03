@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../../../core/constants/iposb_status_map.dart';
 import '../../../../core/errors/exceptions.dart';
 import '../../../../core/network/driver_api_client.dart';
+import '../../../../core/utils/api_datetime.dart';
 import '../../../../core/utils/google_maps_launcher.dart';
 import '../../../driver/domain/entities/driver_task.dart';
 import '../../../shipment/domain/entities/shipment.dart';
@@ -90,8 +91,68 @@ class HubWorkerApiDataSource {
     );
   }
 
-  Future<void> acceptJob(String cnNo) async {
-    await _api.postJson('/driver/jobs/$cnNo/accept');
+  Future<Map<String, dynamic>> submitPod({
+    required String cnNo,
+    required String photoBase64,
+    required String recipientName,
+    String? note,
+    double? codAmount,
+  }) async {
+    final json = await _api.postJson(
+      '/driver/jobs/$cnNo/pod',
+      body: {
+        'photoBase64': photoBase64,
+        'recipientName': recipientName,
+        if (note != null && note.isNotEmpty) 'note': note,
+        if (codAmount != null) 'codAmount': codAmount,
+      },
+    );
+    return Map<String, dynamic>.from(json);
+  }
+
+  Future<Map<String, dynamic>> submitPodViaOps({
+    required String cnNo,
+    required String photoBase64,
+    required String recipientName,
+    String? note,
+    String? locId,
+    double? codAmount,
+  }) async {
+    final json = await _api.postDispatchJson(
+      '/ops/scan',
+      body: {
+        'cnNo': cnNo,
+        'status': IposbStatusMap.delivered,
+        'photoBase64': photoBase64,
+        'recipientName': recipientName,
+        if (note != null && note.isNotEmpty) 'note': note,
+        if (locId != null && locId.isNotEmpty) 'locId': locId,
+        if (codAmount != null) 'codAmount': codAmount,
+        'actorName': 'mobile POD',
+      },
+    );
+    return Map<String, dynamic>.from(json);
+  }
+
+  Future<Map<String, dynamic>> acceptJob(String cnNo) async {
+    final json = await _api.postJson('/driver/jobs/$cnNo/accept');
+    return Map<String, dynamic>.from(json);
+  }
+
+  /// Decline job offer; system tries another driver in the same zone.
+  Future<Map<String, dynamic>> cancelAssignment(
+    String cnNo, {
+    String? note,
+    bool reassign = true,
+  }) async {
+    final json = await _api.postJson(
+      '/driver/jobs/$cnNo/reject',
+      body: {
+        'reassign': reassign,
+        if (note != null && note.isNotEmpty) 'note': note,
+      },
+    );
+    return Map<String, dynamic>.from(json);
   }
 
   Future<bool> openNavigation(String cnNo) async {
@@ -148,19 +209,35 @@ class HubWorkerApiDataSource {
       weightKg: (job['weight'] as num?)?.toDouble() ?? 0,
       packageCount: (job['pieces'] as num?)?.toInt() ?? 1,
       status: _mapFmsToShipmentStatus(fmsStatus, lastMobile, type),
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
+      createdAt: _jobCreatedAt(job),
+      updatedAt: _parseJobDate(job['updatedAt']) ?? _jobCreatedAt(job),
       packageDescription: job['recipientName']?.toString(),
       pickupHubWorkerId: type == DriverTaskType.pickup ? 'api' : null,
       deliveryHubWorkerId: type == DriverTaskType.delivery ? 'api' : null,
+      isCod: job['isCod'] == true ||
+          (job['payMode']?.toString().toUpperCase() == 'COD'),
+      payMode: job['payMode']?.toString(),
+      codStatus: job['codStatus']?.toString(),
+      expectedCodAmt: (job['expectedAmt'] as num?)?.toDouble() ??
+          (job['cashAmt'] as num?)?.toDouble(),
+      collectedCodAmt: (job['collectedAmt'] as num?)?.toDouble(),
+      totalAmount: (job['totCnAmt'] as num?)?.toDouble() ??
+          (job['totalAmount'] as num?)?.toDouble(),
     );
     return DriverTask(
       shipment: shipment,
       type: type,
       lastMobileStatus: lastMobile,
       nextScans: nextScans,
+      assignmentPending: job['assignmentPending'] == true,
     );
   }
+
+  /// Prefer the API booking timestamp; never invent "now" or treat pu_dt as created.
+  static DateTime _jobCreatedAt(Map<String, dynamic> job) =>
+      jobCreatedAtOrEpoch(job);
+
+  static DateTime? _parseJobDate(Object? raw) => parseApiDateTime(raw);
 
   ShipmentStatus _mapFmsToShipmentStatus(
     String fms,

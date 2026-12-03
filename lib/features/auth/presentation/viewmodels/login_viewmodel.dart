@@ -5,10 +5,7 @@ import '../../../../core/network/driver_api_session.dart';
 import '../providers/auth_providers.dart';
 
 class LoginState {
-  const LoginState({
-    this.isLoading = false,
-    this.errorMessage,
-  });
+  const LoginState({this.isLoading = false, this.errorMessage});
 
   final bool isLoading;
   final String? errorMessage;
@@ -33,6 +30,7 @@ class LoginViewModel extends StateNotifier<LoginState> {
   Future<bool> signIn({
     required String email,
     required String password,
+    bool staff = false,
   }) async {
     state = state.copyWith(isLoading: true, clearError: true);
 
@@ -49,26 +47,31 @@ class LoginViewModel extends StateNotifier<LoginState> {
           return false;
         }
 
-        // Escape hatch for ops desk without seeded users.
-        if (trimmed.toLowerCase() == 'demo@iposb.demo' ||
-            trimmed.toLowerCase() == 'demo') {
-          await _ref.read(driverApiSessionProvider.notifier).signInDemo(
-                displayName: 'Demo Driver',
-              );
+        if (staff) {
+          await _ref
+              .read(driverApiSessionProvider.notifier)
+              .signInOffice(username: trimmed, password: password);
           return true;
         }
 
-        await _ref.read(driverApiSessionProvider.notifier).signInWithPassword(
-              email: trimmed,
-              password: password,
-            );
+        // Escape hatch for ops desk without seeded users.
+        if (trimmed.toLowerCase() == 'demo@iposb.demo' ||
+            trimmed.toLowerCase() == 'demo') {
+          await _ref
+              .read(driverApiSessionProvider.notifier)
+              .signInDemo(displayName: 'Demo Driver');
+          return true;
+        }
+
+        await _ref
+            .read(driverApiSessionProvider.notifier)
+            .signInWithPassword(email: trimmed, password: password);
         return true;
       }
 
-      final result = await _ref.read(authRepositoryProvider).signIn(
-            email: email,
-            password: password,
-          );
+      final result = await _ref
+          .read(authRepositoryProvider)
+          .signIn(email: email, password: password);
 
       return result.when(
         success: (_) {
@@ -96,5 +99,5 @@ class LoginViewModel extends StateNotifier<LoginState> {
 
 final loginViewModelProvider =
     StateNotifierProvider<LoginViewModel, LoginState>((ref) {
-  return LoginViewModel(ref);
-});
+      return LoginViewModel(ref);
+    });

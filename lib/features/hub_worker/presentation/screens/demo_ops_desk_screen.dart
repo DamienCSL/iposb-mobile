@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../core/config/env.dart';
 import '../../../../core/constants/iposb_status_map.dart';
 import '../../../../core/constants/route_paths.dart';
 import '../../../../core/network/driver_api_client.dart';
 import '../../../../core/network/driver_api_providers.dart';
-import '../../../../core/utils/shipment_qr_payload.dart';
+import '../../../../shared/widgets/shipment_scan_label.dart';
+import '../../../driver/presentation/widgets/pod_capture_sheet.dart';
+import '../../../driver/presentation/widgets/pod_delivery_flow.dart';
+import '../../data/datasources/hub_worker_api_datasource.dart';
 import '../providers/hub_worker_providers.dart';
 
 /// Full E2E demo: create CN → assign driver → scan hops → customer track.
@@ -36,11 +38,9 @@ class _DemoOpsDeskScreenState extends ConsumerState<DemoOpsDeskScreen> {
   bool _busy = false;
   bool _assigned = false;
 
+  /// Courier-only steps. Hub ARR/SRT/SHB must be scanned in Hub / Station apps.
   static const _pipelineHints = [
     IposbStatusMap.pickedUp,
-    IposbStatusMap.arrivedHub,
-    IposbStatusMap.sorted,
-    IposbStatusMap.storekeeper,
     IposbStatusMap.outForDelivery,
     IposbStatusMap.delivered,
   ];
@@ -143,6 +143,10 @@ class _DemoOpsDeskScreenState extends ConsumerState<DemoOpsDeskScreen> {
   Future<void> _driverScan(String status) async {
     final cn = _cnNo;
     if (cn == null) return;
+    if (IposbStatusMap.isDeliveredPod(status)) {
+      await _submitPod(cn: cn, useOps: false);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -182,6 +186,10 @@ class _DemoOpsDeskScreenState extends ConsumerState<DemoOpsDeskScreen> {
   Future<void> _opsScan(String status) async {
     final cn = _cnNo;
     if (cn == null) return;
+    if (IposbStatusMap.isDeliveredPod(status)) {
+      await _submitPod(cn: cn, useOps: true);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -208,6 +216,65 @@ class _DemoOpsDeskScreenState extends ConsumerState<DemoOpsDeskScreen> {
             .map((e) => e.toString())
             .toList();
       });
+      await _refreshNext(cn);
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _submitPod({required String cn, required bool useOps}) async {
+    Map<String, dynamic> track = {};
+    try {
+      track = await _api.getPublicJson('/tracking/$cn');
+    } catch (_) {}
+    final capture = await showPodCaptureSheet(
+      context,
+      cnNo: cn,
+      defaultRecipientName: _recipient.text.trim(),
+      requireCodAmount: jobRequiresCodAtPod(track),
+      expectedCodAmt: jobExpectedCodAmt(track),
+    );
+    if (capture == null || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _message = null;
+    });
+    try {
+      final api = HubWorkerApiDataSource(_api);
+      if (useOps) {
+        final json = await api.submitPodViaOps(
+          cnNo: cn,
+          photoBase64: capture.photoBase64,
+          recipientName: capture.recipientName,
+          note: capture.note,
+          codAmount: capture.codAmount,
+          locId: IposbStatusMap.defaultLocForStatus(IposbStatusMap.delivered),
+        );
+        setState(() {
+          _message =
+              'Ops POD → ${json['customerLabel'] ?? IposbStatusMap.labelOf(IposbStatusMap.delivered)}';
+        });
+      } else {
+        if (!_assigned) {
+          throw Exception('Assign the CN to a driver first');
+        }
+        final json = await api.submitPod(
+          cnNo: cn,
+          photoBase64: capture.photoBase64,
+          recipientName: capture.recipientName,
+          note: capture.note,
+          codAmount: capture.codAmount,
+        );
+        setState(() {
+          _message =
+              'Driver POD → ${json['customerLabel'] ?? IposbStatusMap.labelOf(IposbStatusMap.delivered)}';
+        });
+      }
+      ref.invalidate(hubPickupTasksProvider);
+      ref.invalidate(hubDeliveryTasksProvider);
       await _refreshNext(cn);
     } catch (e) {
       setState(() => _error = e.toString());
@@ -310,18 +377,19 @@ class _DemoOpsDeskScreenState extends ConsumerState<DemoOpsDeskScreen> {
             const SizedBox(height: 24),
             Text('2. Label / CN', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
-            Center(
-              child: QrImageView(
-                data: ShipmentQrPayload.encode(cn),
-                size: 180,
-                backgroundColor: Colors.white,
-              ),
-            ),
+            ShipmentScanLabel(cnNo: cn),
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text('CN $cn', style: theme.textTheme.titleMedium),
+                Flexible(
+                  child: Text(
+                    'CN $cn',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Copy CN',
                   onPressed: () async {
@@ -332,6 +400,11 @@ class _DemoOpsDeskScreenState extends ConsumerState<DemoOpsDeskScreen> {
                     ).showSnackBar(const SnackBar(content: Text('CN copied')));
                   },
                   icon: const Icon(Icons.copy, size: 18),
+                ),
+                IconButton(
+                  tooltip: 'Enlarge label',
+                  onPressed: () => showShipmentScanLabel(context, cnNo: cn),
+                  icon: const Icon(Icons.fullscreen, size: 18),
                 ),
               ],
             ),
@@ -402,8 +475,8 @@ class _DemoOpsDeskScreenState extends ConsumerState<DemoOpsDeskScreen> {
             Text(
               _assigned
                   ? (_nextScans.isEmpty
-                        ? 'Use driver scans in order: PKU → ARR → SRT → SHB → OFD → POD'
-                        : 'Allowed next (driver): ${_nextScans.join(', ')}')
+                        ? 'Courier: PKU then hand to DEP (same region) or hub (East↔West). Later OFD→POD.'
+                        : 'Allowed next (courier): ${_nextScans.join(', ')}')
                   : 'Assign a driver first for the real flow, or use Ops hops below.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,

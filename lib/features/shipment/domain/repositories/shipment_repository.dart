@@ -12,7 +12,9 @@ abstract class ShipmentRepository {
 
   Future<Result<Shipment>> getShipmentById(String id);
 
-  Future<Result<List<ShipmentHistoryEntry>>> getShipmentHistory(String shipmentId);
+  Future<Result<List<ShipmentHistoryEntry>>> getShipmentHistory(
+    String shipmentId,
+  );
 
   /// Realtime stream of the signed-in customer's shipments.
   Stream<List<Shipment>> watchCustomerShipments(String customerId);

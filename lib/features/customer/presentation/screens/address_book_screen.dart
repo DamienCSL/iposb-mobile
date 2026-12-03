@@ -22,6 +22,14 @@ class AddressBookScreen extends ConsumerStatefulWidget {
 
 class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
   AddressBookKind? _filter;
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   Future<void> _refresh() async {
     ref.invalidate(customerAddressBookProvider(_filter));
@@ -138,6 +146,32 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search by label, address, contact, phone…',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear',
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                isDense: true,
+              ),
+              onChanged: (value) => setState(() => _query = value),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -182,6 +216,9 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
                   ],
                 ),
                 data: (addresses) {
+                  final filtered = addresses
+                      .where((a) => a.matchesQuery(_query))
+                      .toList();
                   if (addresses.isEmpty) {
                     return ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
@@ -211,13 +248,41 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
                     );
                   }
 
+                  if (filtered.isEmpty) {
+                    return ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(24, 48, 24, 100),
+                      children: [
+                        Icon(
+                          Icons.search_off_outlined,
+                          size: 48,
+                          color: theme.colorScheme.outline,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'No addresses match "$_query"',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Try another label, street, contact name, or phone.',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+
                   return ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-                    itemCount: addresses.length,
+                    itemCount: filtered.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
-                      final address = addresses[index];
+                      final address = filtered[index];
                       return Card(
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(12, 12, 4, 8),

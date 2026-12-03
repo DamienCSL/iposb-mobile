@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
+import '../../../../core/utils/api_datetime.dart';
+import '../../../shipment/presentation/widgets/cod_chip.dart';
 import '../../../shipment/presentation/widgets/shipment_status_chip.dart';
 import '../../domain/entities/driver_task.dart';
 
@@ -24,8 +25,7 @@ class DriverTaskTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final shipment = task.shipment;
-    final date =
-        DateFormat.yMMMd().add_jm().format(shipment.createdAt.toLocal());
+    final date = formatApiDateTime(shipment.createdAt);
 
     final address = task.type == DriverTaskType.pickup
         ? shipment.originAddress
@@ -62,25 +62,34 @@ class DriverTaskTile extends StatelessWidget {
                       ),
                     ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    avatar: Icon(
+                      task.type == DriverTaskType.pickup
+                          ? Icons.upload_outlined
+                          : Icons.download_outlined,
+                      size: 14,
+                    ),
+                    label: Text(task.type.label),
+                  ),
                   ShipmentStatusChip(status: shipment.status),
-                  if (routeStopNumber != null) ...[
-                    const SizedBox(width: 8),
+                  CodChip.fromShipment(shipment),
+                  if (routeStopNumber != null)
                     Chip(
                       visualDensity: VisualDensity.compact,
-                      avatar: Icon(
-                        Icons.flag,
-                        size: 16,
-                        color: theme.colorScheme.onSecondaryContainer,
-                      ),
-                      label: Text(
-                        routeStopNumber == 1
-                            ? 'Go first'
-                            : routeStopNumber == 2
-                                ? 'Next'
-                                : '#$routeStopNumber',
-                      ),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      avatar: const Icon(Icons.flag, size: 16),
+                      label: Text('#$routeStopNumber'),
                     ),
-                  ],
                 ],
               ),
               const SizedBox(height: 8),
@@ -92,13 +101,15 @@ class DriverTaskTile extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(address, style: theme.textTheme.bodySmall),
-              const SizedBox(height: 8),
-              Text(
-                date,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.outline,
+              if (date != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  date,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
                 ),
-              ),
+              ],
               if (onRoute != null || onToggleRoute != null) ...[
                 const SizedBox(height: 12),
                 Wrap(

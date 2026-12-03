@@ -10,6 +10,7 @@ abstract final class RoutePaths {
   static const String customerCreateShipment = '/customer/create';
   static const String customerPickLocation = '/customer/pick-location';
   static const String customerAddressBook = '/customer/addresses';
+  static const String customerDropPoints = '/customer/drop-points';
   static const String customerWallet = '/customer/wallet';
   static const String customerLoyalty = '/customer/loyalty';
   static const String customerShipmentDetailPath = '/customer/shipments/:id';
@@ -47,6 +48,14 @@ abstract final class RoutePaths {
 
   /// Public customer tracking (no login in Driver API mode).
   static const String trackOrder = '/track';
+  static const String chat = '/chat';
+
+  static String chatFor({required String cnNo, required String threadType}) {
+    return Uri(
+      path: chat,
+      queryParameters: {'cn': cnNo, 'type': threadType},
+    ).toString();
+  }
 
   static String hubWorkerMapWithQuery({
     String? query,
@@ -63,9 +72,13 @@ abstract final class RoutePaths {
     return Uri(path: hubWorkerMap, queryParameters: params).toString();
   }
 
+  /// Delivery-node apps (Laravel `/hub`, `/delivery-point`, `/drop-point`, `/linehaul`).
+  static const String hubHome = '/hub';
+  static const String stationHome = '/station';
   static const String dropPointHome = '/drop-point';
-  static String dropPointTaskDetail(String id) => '/drop-point/tasks/$id';
+  static const String linehaulHome = '/linehaul';
+  static const String cargoHome = '/cargo';
 
-  static const String storekeeperHome = '/storekeeper';
-  static String storekeeperTaskDetail(String id) => '/storekeeper/tasks/$id';
+  /// All-roles testing hub (dev flavor only).
+  static const String devLab = '/dev-lab';
 }

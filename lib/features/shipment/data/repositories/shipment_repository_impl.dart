@@ -14,9 +14,9 @@ class ShipmentRepositoryImpl implements ShipmentRepository {
     required ShipmentRemoteDataSource dataSource,
     required AssignmentEngine assignmentEngine,
     required String Function() currentUserId,
-  })  : _dataSource = dataSource,
-        _assignmentEngine = assignmentEngine,
-        _currentUserId = currentUserId;
+  }) : _dataSource = dataSource,
+       _assignmentEngine = assignmentEngine,
+       _currentUserId = currentUserId;
 
   final ShipmentRemoteDataSource _dataSource;
   final AssignmentEngine _assignmentEngine;
@@ -103,8 +103,8 @@ class ShipmentRepositoryImpl implements ShipmentRepository {
 
   @override
   Stream<List<Shipment>> watchCustomerShipments(String customerId) {
-    return _dataSource.watchCustomerShipments(customerId).map(
-          (models) => models.map((m) => m.toEntity()).toList(),
-        );
+    return _dataSource
+        .watchCustomerShipments(customerId)
+        .map((models) => models.map((m) => m.toEntity()).toList());
   }
 }

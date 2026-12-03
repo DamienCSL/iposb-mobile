@@ -71,9 +71,9 @@ class ShipmentTimeline extends StatelessWidget {
                       ],
                       const SizedBox(height: 4),
                       Text(
-                        DateFormat.yMMMd()
-                            .add_jm()
-                            .format(entries[i].createdAt.toLocal()),
+                        DateFormat.yMMMd().add_jm().format(
+                          entries[i].createdAt.toLocal(),
+                        ),
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: theme.colorScheme.outline,
                         ),

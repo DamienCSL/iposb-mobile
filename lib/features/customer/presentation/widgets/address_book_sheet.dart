@@ -138,13 +138,29 @@ Future<void> promptSaveToAddressBook({
   }
 }
 
-class _AddressBookSheet extends ConsumerWidget {
+class _AddressBookSheet extends ConsumerStatefulWidget {
   const _AddressBookSheet({required this.kind});
 
   final AddressBookKind kind;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_AddressBookSheet> createState() => _AddressBookSheetState();
+}
+
+class _AddressBookSheetState extends ConsumerState<_AddressBookSheet> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  AddressBookKind get kind => widget.kind;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final async = ref.watch(customerAddressBookProvider(kind));
     final height = MediaQuery.sizeOf(context).height * 0.65;
@@ -180,10 +196,36 @@ class _AddressBookSheet extends ConsumerWidget {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search addresses…',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear',
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                isDense: true,
+              ),
+              onChanged: (value) => setState(() => _query = value),
+            ),
+          ),
           Expanded(
             child: async.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Padding(
+              error: (e, _) => SingleChildScrollView(
                 padding: const EdgeInsets.all(20),
                 child: Text(
                   'Could not load address book.\n$e\n\n'
@@ -192,9 +234,12 @@ class _AddressBookSheet extends ConsumerWidget {
                 ),
               ),
               data: (addresses) {
+                final filtered = addresses
+                    .where((a) => a.matchesQuery(_query))
+                    .toList();
                 if (addresses.isEmpty) {
                   return Center(
-                    child: Padding(
+                    child: SingleChildScrollView(
                       padding: const EdgeInsets.all(24),
                       child: Text(
                         'No saved addresses yet.\n'
@@ -207,12 +252,26 @@ class _AddressBookSheet extends ConsumerWidget {
                     ),
                   );
                 }
+                if (filtered.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'No addresses match "$_query"',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  );
+                }
                 return ListView.separated(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                  itemCount: addresses.length,
+                  itemCount: filtered.length,
                   separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (context, i) {
-                    final a = addresses[i];
+                    final a = filtered[i];
                     return ListTile(
                       leading: Icon(
                         kind == AddressBookKind.pickup

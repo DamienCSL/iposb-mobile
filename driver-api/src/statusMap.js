@@ -19,6 +19,12 @@ const STATUS = {
   N12: 'N12',
   N9: 'N9',
   BDE: 'BDE',
+  INB: 'INB',
+  RDL: 'RDL',
+  RSC: 'RSC',
+  ADR: 'ADR',
+  HLD: 'HLD',
+  CAN: 'CAN',
 };
 
 /** Map API scan → t_consignment.cn_status (null = do not change CN status). */
@@ -41,35 +47,48 @@ const TO_CN_STATUS = {
   N12: 'UND',
   N9: 'UND',
   BDE: 'BDE',
+  RDL: 'UND',
+  RSC: 'OFD',
+  ADR: 'UND',
+  HLD: 'INB',
+  CAN: 'CAN',
 };
 
-/** Customer-facing labels (web tracking). */
+/** Customer-facing labels (web tracking) — SOP shipment flow. */
 const CUSTOMER_LABEL = {
-  BDE: 'Pending Pickup',
-  ACC: 'Courier Assigned',
-  PKU: 'Collected',
-  ARR: 'Arrived at Hub',
-  GWD: 'In Transit',
-  SRT: 'Sorting',
-  HUB: 'At Hub',
-  SHB: 'Preparing for Delivery',
+  BDE: 'Order Confirmed',
+  ACC: 'Awaiting Pickup',
+  PKU: 'Shipment Picked Up',
+  ARR: 'Arrived at Origin Hub',
+  GWD: 'Departed Hub',
+  SRT: 'Sorting in Progress',
+  HUB: 'Arrived at Destination Hub',
+  SHB: 'Arrived at Delivery Station',
   OFD: 'Out for Delivery',
   DRS: 'Out for Delivery',
-  SCF: 'Ready for Self-Collection',
+  SCF: 'Awaiting Collection at Station',
+  CPA: 'At Collection Point',
+  CPI: 'Awaiting Collection at Station',
+  SCN: 'Awaiting Collection at Station',
   POD: 'Delivered',
   PCC: 'Delivered',
   PFP: 'Delivered',
   PCB: 'Delivered',
-  UND: 'Delivery Unsuccessful',
-  OVN: 'Delivery Delayed',
-  N13: 'Delivery Delayed',
-  N12: 'Delivery Delayed',
-  N9: 'Delivery Delayed',
-  RTN: 'Returning to Sender',
-  RTS: 'Returning to Sender',
-  UTL: 'Delivery Delayed',
+  UND: 'Unsuccessful Delivery Attempt',
+  OVN: 'Awaiting Redelivery',
+  RDL: 'Awaiting Redelivery',
+  RSC: 'Customer Request Reschedule',
+  ADR: 'Address Issue',
+  HLD: 'Shipment Held',
+  N13: 'Lost Shipment',
+  N12: 'Damaged Parcel',
+  N9: 'Damaged Parcel',
+  RTN: 'Return to Sender',
+  RTS: 'Return to Sender',
+  UTL: 'Lost Shipment',
   INB: 'In Transit',
   MNF: 'In Transit',
+  CAN: 'Cancelled',
 };
 
 const PIPELINE = [
@@ -106,7 +125,7 @@ const TRACK_STATUS_LIST = [
 ];
 
 function customerLabelOf(code) {
-  if (!code) return 'Pending Pickup';
+  if (!code) return 'Order Confirmed';
   const key = String(code).trim().toUpperCase();
   return CUSTOMER_LABEL[key] || 'In Transit';
 }
@@ -142,35 +161,38 @@ function detailLabelOf(code, locId) {
 
   switch (key) {
     case 'BDE':
-      return 'Your order has been created and is waiting for pickup';
+      return 'Your order has been confirmed and is awaiting pickup';
     case 'ACC':
-      return 'A courier has been assigned to pick up your parcel';
+      return 'A courier has been assigned — your parcel is awaiting pickup';
     case 'PKU':
       return place
-        ? `Your parcel has been collected from the sender${inPlace}`
-        : 'Your parcel has been collected from the sender';
-    case 'GWD':
-      return place
-        ? `Your parcel has left our gateway facility${inPlace}`
-        : 'Your parcel is on the way to the next facility';
+        ? `Your parcel has been picked up from the sender${inPlace}`
+        : 'Your parcel has been picked up from the sender';
     case 'ARR':
-    case 'INB':
       return place
-        ? `Your parcel has arrived${at}`
-        : 'Your parcel has arrived at our hub';
+        ? `Your parcel has arrived at the origin hub${inPlace}`
+        : 'Your parcel has arrived at the origin hub';
     case 'SRT':
     case 'MNF':
       return place
         ? `Your parcel is being sorted${at}`
         : 'Your parcel is being sorted at our hub';
+    case 'GWD':
+      return place
+        ? `Your parcel has departed from our ${place}`
+        : 'Your parcel has departed from the hub';
+    case 'INB':
+      return place
+        ? `Your parcel is in transit${from}`
+        : 'Your parcel is in transit';
     case 'HUB':
       return place
-        ? `Your parcel has been received${at}`
-        : 'Your parcel has been received at our hub';
+        ? `Your parcel has arrived at the destination hub${inPlace}`
+        : 'Your parcel has arrived at the destination hub';
     case 'SHB':
       return place
-        ? `Your parcel is at our ${place} and is being prepared for delivery`
-        : 'Your parcel is being prepared for delivery at our hub';
+        ? `Your parcel has arrived at the delivery station${inPlace}`
+        : 'Your parcel has arrived at the delivery station';
     case 'OFD':
       return place
         ? `Your parcel is out for delivery${from}`
@@ -179,27 +201,51 @@ function detailLabelOf(code, locId) {
       return 'Your parcel is with the courier for delivery';
     case 'SCF':
       return place
-        ? `Your parcel is ready for self-collection${at}`
-        : 'Your parcel is ready for self-collection';
+        ? `Please collect your parcel at the station${inPlace}`
+        : 'Please collect your parcel at the station';
+    case 'CPA':
+      return place
+        ? `Your parcel has arrived at the collection point${inPlace} — we are confirming with you`
+        : 'Your parcel has arrived at the collection point — we are confirming with you';
+    case 'SCN':
+      return 'We have sent you a notice to collect your parcel at the station';
+    case 'CPI':
+      return place
+        ? `Your parcel is ready for pickup at the collection point${inPlace}`
+        : 'Your parcel is ready for pickup at the collection point';
     case 'POD':
     case 'PCC':
     case 'PFP':
     case 'PCB':
       return 'Your parcel has been delivered successfully';
     case 'UND':
-    case 'OVN':
       return place
-        ? `Delivery was unsuccessful${inPlace} — we will try again`
-        : 'Delivery was unsuccessful — we will try again';
+        ? `Delivery was attempted${inPlace} but was unsuccessful — we will try again`
+        : 'Delivery was attempted but was unsuccessful — we will try again';
+    case 'OVN':
+    case 'RDL':
+      return place
+        ? `A second delivery is being scheduled${inPlace}`
+        : 'A second delivery is being scheduled';
+    case 'RSC':
+      return 'The delivery time has been rescheduled at the customer’s request';
+    case 'ADR':
+      return place
+        ? `The delivery address needs to be confirmed${inPlace}`
+        : 'The delivery address needs to be confirmed';
+    case 'HLD':
+      return place
+        ? `Your parcel is temporarily on hold${inPlace}`
+        : 'Your parcel is temporarily on hold';
     case 'RTN':
     case 'RTS':
       return 'Your parcel is being returned to the sender';
     case 'N13':
     case 'UTL':
-      return 'Your parcel is delayed — we are updating the location';
+      return 'Your parcel is recorded as lost — our team is following up';
     case 'N12':
     case 'N9':
-      return 'There is an issue with your parcel — our team is following up';
+      return 'Your parcel was reported damaged — our team is following up';
     case 'CAN':
       return 'This order has been cancelled';
     default:
@@ -234,14 +280,17 @@ function isAllowedTransition(jobType, fromApiStatus, toStatus) {
     BDE: [STATUS.ACC, STATUS.PKU],
     ACC: [STATUS.PKU],
     PKU: [STATUS.ARR, STATUS.HUB, STATUS.GWD],
-    GWD: [STATUS.ARR],
-    ARR: [STATUS.SRT, STATUS.SHB],
-    SRT: [STATUS.SHB, STATUS.OFD, STATUS.DRS],
-    SHB: [STATUS.OFD, STATUS.DRS, STATUS.SCF],
-    HUB: [STATUS.SRT, STATUS.SHB, STATUS.OFD, STATUS.DRS],
-    OFD: [STATUS.POD, STATUS.UND, STATUS.OVN, STATUS.DRS],
+    GWD: [STATUS.INB, STATUS.ARR, STATUS.HUB, STATUS.SHB],
+    INB: [STATUS.HUB, STATUS.ARR, STATUS.SHB, STATUS.GWD],
+    ARR: [STATUS.SRT, STATUS.GWD, STATUS.SHB],
+    SRT: [STATUS.GWD, STATUS.SHB, STATUS.INB, STATUS.OFD, STATUS.DRS],
+    SHB: [STATUS.OFD, STATUS.DRS, STATUS.SCF, STATUS.OVN],
+    HUB: [STATUS.SRT, STATUS.SHB, STATUS.GWD, STATUS.OFD, STATUS.DRS],
+    OFD: [STATUS.POD, STATUS.UND, STATUS.OVN, STATUS.DRS, STATUS.SCF],
     DRS: [STATUS.POD, STATUS.UND, STATUS.OVN, STATUS.OFD],
-    UND: [STATUS.OVN, STATUS.OFD, STATUS.DRS, STATUS.RTN],
+    UND: [STATUS.OVN, STATUS.OFD, STATUS.DRS, STATUS.RTN, STATUS.RDL],
+    RDL: [STATUS.OFD, STATUS.SCF, STATUS.RTN],
+    RSC: [STATUS.OFD, STATUS.SCF, STATUS.RTN],
     OVN: [STATUS.OFD, STATUS.DRS, STATUS.SCF, STATUS.RTN],
     SCF: [STATUS.POD, STATUS.RTN],
   };

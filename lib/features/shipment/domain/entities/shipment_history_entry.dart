@@ -18,8 +18,10 @@ class ShipmentHistoryEntry extends Equatable {
   final String id;
   final String shipmentId;
   final ShipmentStatus status;
+
   /// Customer-facing full sentence.
   final String description;
+
   /// Short chip label (e.g. "Out for Delivery").
   final String? shortLabel;
   final String? location;

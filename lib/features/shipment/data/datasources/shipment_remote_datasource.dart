@@ -111,8 +111,7 @@ class ShipmentRemoteDataSource {
 
       return (data as List<dynamic>)
           .map(
-            (row) =>
-                ShipmentHistoryModel.fromJson(row as Map<String, dynamic>),
+            (row) => ShipmentHistoryModel.fromJson(row as Map<String, dynamic>),
           )
           .toList();
     } on PostgrestException catch (e) {
@@ -128,8 +127,6 @@ class ShipmentRemoteDataSource {
         .stream(primaryKey: ['id'])
         .eq('customer_id', customerId)
         .order('created_at', ascending: false)
-        .map(
-          (rows) => rows.map(ShipmentModel.fromJson).toList(),
-        );
+        .map((rows) => rows.map(ShipmentModel.fromJson).toList());
   }
 }

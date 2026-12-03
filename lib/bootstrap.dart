@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/config/env.dart';
+import 'core/errors/error_reporter.dart';
 import 'core/network/supabase_client.dart';
 import 'core/services/firebase_bootstrap.dart';
 import 'core/utils/logger.dart';
@@ -29,8 +30,11 @@ Future<void> bootstrap() async {
     AppLogger.info('No backend configured — splash / offline demo');
   }
 
+  installGlobalErrorHandlers();
+
   runApp(
     const ProviderScope(
+      observers: [ErrorSurfacingObserver()],
       child: IposbApp(),
     ),
   );

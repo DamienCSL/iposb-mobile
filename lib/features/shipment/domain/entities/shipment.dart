@@ -39,6 +39,15 @@ class Shipment extends Equatable {
     this.destinationDropPointId,
     this.deliveryDispatcherId,
     this.deliveryDriverId,
+    this.isCod = false,
+    this.payMode,
+    this.codStatus,
+    this.expectedCodAmt,
+    this.collectedCodAmt,
+    this.totalAmount,
+    this.invoiceNo,
+    this.invoicePaid = false,
+    this.customerLabel,
   });
 
   final String id;
@@ -79,6 +88,32 @@ class Shipment extends Equatable {
   final String? destinationDropPointId;
   final String? deliveryDispatcherId;
   final String? deliveryDriverId;
+
+  /// Cash-on-delivery flags from `/customer/orders` or `/driver/jobs`.
+  final bool isCod;
+  final String? payMode;
+  final String? codStatus;
+  final double? expectedCodAmt;
+  final double? collectedCodAmt;
+  final double? totalAmount;
+  final String? invoiceNo;
+  final bool invoicePaid;
+  final String? customerLabel;
+
+  bool get isCodCollected {
+    final s = codStatus?.toUpperCase();
+    return s == 'COLLECTED' || s == 'REMITTED' || s == 'SETTLED';
+  }
+
+  String get codStatusLabel {
+    if (!isCod) return '';
+    return switch (codStatus?.toUpperCase()) {
+      'COLLECTED' => 'COD collected',
+      'REMITTED' => 'COD remitted',
+      'SETTLED' => 'COD settled',
+      _ => 'COD pending',
+    };
+  }
 
   String get routeLabel => '$originZone → $destinationZone';
 

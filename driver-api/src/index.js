@@ -8,7 +8,7 @@ const { ping, mysqlConfig } = require('./db');
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '6mb' }));
 
 async function requireDriver(req, res, next) {
   try {
@@ -119,6 +119,8 @@ app.post('/ops/scan', async (req, res) => {
       lat: req.body?.lat,
       lng: req.body?.lng,
       photoUrl: req.body?.photoUrl,
+      photoBase64: req.body?.photoBase64,
+      recipientName: req.body?.recipientName,
       apiKey: req.headers['x-dispatch-key'] || req.body?.apiKey,
       actorName: req.body?.actorName,
       locId: req.body?.locId || req.body?.loc_id,
@@ -195,6 +197,15 @@ app.post('/driver/jobs/:cnNo/status', requireDriver, async (req, res) => {
       req.params.cnNo,
       req.body || {},
     );
+    res.json(result);
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
+app.post('/driver/jobs/:cnNo/pod', requireDriver, async (req, res) => {
+  try {
+    const result = await drivers.uploadPod(req.driver, req.params.cnNo, req.body || {});
     res.json(result);
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message });

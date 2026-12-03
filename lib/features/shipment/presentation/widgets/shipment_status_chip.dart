@@ -36,9 +36,9 @@ class ShipmentStatusChip extends StatelessWidget {
   static String _labelFor(ShipmentStatus status) {
     if (Env.useDriverApi && !Env.isSupabaseConfigured) {
       return switch (status) {
-        ShipmentStatus.pending => 'Pending Pickup',
-        ShipmentStatus.assigned => 'Courier Assigned',
-        ShipmentStatus.pickedUp => 'Collected',
+        ShipmentStatus.pending => 'Order Confirmed',
+        ShipmentStatus.assigned => 'Awaiting Pickup',
+        ShipmentStatus.pickedUp => 'Shipment Picked Up',
         ShipmentStatus.inTransit => 'In Transit',
         ShipmentStatus.outForDelivery => 'Out for Delivery',
         ShipmentStatus.delivered => 'Delivered',
@@ -53,17 +53,15 @@ class ShipmentStatusChip extends StatelessWidget {
   (Color, Color) _colors(ColorScheme scheme) {
     return switch (status) {
       ShipmentStatus.pending => (
-          scheme.secondaryContainer,
-          scheme.onSecondaryContainer,
-        ),
+        scheme.secondaryContainer,
+        scheme.onSecondaryContainer,
+      ),
       ShipmentStatus.delivered => (
-          scheme.tertiaryContainer,
-          scheme.onTertiaryContainer,
-        ),
-      ShipmentStatus.cancelled || ShipmentStatus.failed => (
-          scheme.errorContainer,
-          scheme.onErrorContainer,
-        ),
+        scheme.tertiaryContainer,
+        scheme.onTertiaryContainer,
+      ),
+      ShipmentStatus.cancelled ||
+      ShipmentStatus.failed => (scheme.errorContainer, scheme.onErrorContainer),
       _ => (scheme.primaryContainer, scheme.onPrimaryContainer),
     };
   }

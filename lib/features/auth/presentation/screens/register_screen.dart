@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/config/env.dart';
+import '../../../../core/config/app_flavor.dart';
 import '../../../../core/constants/demo_zones.dart';
 import '../../../../core/constants/route_paths.dart';
 import '../../../../shared/enums/user_role.dart';
@@ -11,7 +12,9 @@ import '../widgets/auth_header.dart';
 import '../widgets/auth_text_field.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
-  const RegisterScreen({super.key});
+  const RegisterScreen({super.key, this.referralCode});
+
+  final String? referralCode;
 
   @override
   ConsumerState<RegisterScreen> createState() => _RegisterScreenState();
@@ -24,7 +27,20 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  final _referralCodeController = TextEditingController();
   final bool _obscurePassword = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _referralCodeController.text = widget.referralCode ?? '';
+    final fixed = AppFlavor.current.registerAs;
+    if (fixed != null) {
+      Future.microtask(
+        () => ref.read(registerViewModelProvider.notifier).setRole(fixed),
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -33,23 +49,25 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     _phoneController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _referralCodeController.dispose();
     super.dispose();
   }
 
   Future<void> _onSubmit() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final success =
-        await ref.read(registerViewModelProvider.notifier).signUp(
-              fullName: _nameController.text,
-              email: _emailController.text,
-              password: _passwordController.text,
-              phone: _phoneController.text,
-            );
+    final success = await ref
+        .read(registerViewModelProvider.notifier)
+        .signUp(
+          fullName: _nameController.text,
+          email: _emailController.text,
+          password: _passwordController.text,
+          phone: _phoneController.text,
+          referralCode: _referralCodeController.text,
+        );
 
     if (!mounted) return;
-    final pending =
-        ref.read(registerViewModelProvider).pendingMessage;
+    final pending = ref.read(registerViewModelProvider).pendingMessage;
     if (pending != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(pending), duration: const Duration(seconds: 6)),
@@ -146,40 +164,61 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       textInputAction: TextInputAction.next,
                     ),
                     const SizedBox(height: 16),
-                    DropdownButtonFormField<UserRole>(
-                      value: state.selectedRole,
-                      decoration: const InputDecoration(
-                        labelText: 'Role',
-                        prefixIcon: Icon(Icons.badge_outlined),
-                      ),
-                      items: (Env.useDriverApi
-                              ? const [
-                                  UserRole.customer,
-                                  UserRole.hubWorker,
-                                  UserRole.dispatcher,
-                                ]
-                              : UserRole.registerChoices)
-                          .map(
-                            (role) => DropdownMenuItem(
-                              value: role,
-                              child: Text(
-                                role == UserRole.hubWorker && Env.useDriverApi
-                                    ? 'Driver'
-                                    : role.label,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: state.isLoading
-                          ? null
-                          : (role) {
-                              if (role != null) {
-                                ref
-                                    .read(registerViewModelProvider.notifier)
-                                    .setRole(role);
-                              }
-                            },
+                    AuthTextField(
+                      controller: _referralCodeController,
+                      label: 'Referral code (optional)',
+                      hint: 'Enter a code from another user',
+                      prefixIcon: Icons.discount_outlined,
+                      keyboardType: TextInputType.text,
+                      textInputAction: TextInputAction.next,
+                      validator: (value) {
+                        final v = value?.trim() ?? '';
+                        if (v.isEmpty) return null;
+                        // Keep validation permissive; backend will decide validity.
+                        if (v.length < 4) {
+                          return 'Referral code looks too short';
+                        }
+                        return null;
+                      },
                     ),
+                    const SizedBox(height: 16),
+                    if (AppFlavor.current.isDev)
+                      DropdownButtonFormField<UserRole>(
+                        value: state.selectedRole,
+                        decoration: const InputDecoration(
+                          labelText: 'Role',
+                          prefixIcon: Icon(Icons.badge_outlined),
+                        ),
+                        items:
+                            (Env.useDriverApi
+                                    ? const [
+                                        UserRole.customer,
+                                        UserRole.hubWorker,
+                                        UserRole.dispatcher,
+                                      ]
+                                    : UserRole.registerChoices)
+                                .map(
+                                  (role) => DropdownMenuItem(
+                                    value: role,
+                                    child: Text(
+                                      role == UserRole.hubWorker &&
+                                              Env.useDriverApi
+                                          ? 'Driver'
+                                          : role.label,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                        onChanged: state.isLoading
+                            ? null
+                            : (role) {
+                                if (role != null) {
+                                  ref
+                                      .read(registerViewModelProvider.notifier)
+                                      .setRole(role);
+                                }
+                              },
+                      ),
                     if (state.needsZones && Env.useDriverApi) ...[
                       const SizedBox(height: 8),
                       Text(
@@ -200,16 +239,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         spacing: 8,
                         runSpacing: 8,
                         children: DemoZones.all.map((zone) {
-                          final selected =
-                              state.preferredZones.contains(zone);
+                          final selected = state.preferredZones.contains(zone);
                           return FilterChip(
                             label: Text(DemoZones.labelOf(zone)),
                             selected: selected,
                             onSelected: state.isLoading
                                 ? null
                                 : (_) => ref
-                                    .read(registerViewModelProvider.notifier)
-                                    .toggleZone(zone),
+                                      .read(registerViewModelProvider.notifier)
+                                      .toggleZone(zone),
                           );
                         }).toList(),
                       ),
@@ -255,8 +293,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                           : const Text('Create Account'),
                     ),
                     const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           'Already have an account?',
